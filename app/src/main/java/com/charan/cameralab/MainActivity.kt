@@ -20,6 +20,13 @@ import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
+import android.util.Size
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.*
@@ -247,6 +254,25 @@ class MainActivity:ComponentActivity(){
  if(!allowed)ask.launch(arrayOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO))}
 }
 
+@Composable
+private fun GalleryThumbnail(item:GalleryItem){
+ var thumbnail by remember(item.uri){mutableStateOf<Bitmap?>(null)}
+ LaunchedEffect(item.uri){
+  thumbnail=withContext(Dispatchers.IO){
+   if(Build.VERSION.SDK_INT>=29){
+    try{androidx.compose.ui.platform.LocalContext.current.contentResolver.loadThumbnail(item.uri,Size(192,192),null)}
+    catch(_:Exception){null}
+   }else null
+  }
+ }
+ Box(Modifier.size(68.dp).clip(RoundedCornerShape(10.dp)).background(Card),contentAlignment=Alignment.Center){
+  val bitmap=thumbnail
+  if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription=if(item.kind=="PHOTO")"Photo thumbnail" else "Video thumbnail",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+  else Text(if(item.kind=="PHOTO")"▧" else "▶",color=Mint,fontSize=22.sp)
+  if(item.kind=="VIDEO")Text("▶",color=Color.White,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).padding(4.dp))
+ }
+}
+
 @Composable private fun CameraScreen(allowed:Boolean,ask:()->Unit){
  val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current; val analysisExecutor=remember{java.util.concurrent.Executors.newSingleThreadExecutor()}; DisposableEffect(Unit){onDispose{analysisExecutor.shutdown()}}
  var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}; var slowMotionTextureView by remember{mutableStateOf<TextureView?>(null)}
@@ -452,7 +478,7 @@ class MainActivity:ComponentActivity(){
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(when(cameraPanel){"GALLERY"->"YOUR CAPTURES";"DIAGNOSTICS"->"CAMERA DIAGNOSTICS";else->"CAMERA CONTROLS"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("✕",color=Muted,fontSize=22.sp,modifier=Modifier.clickable{cameraPanel=null})}
    Spacer(Modifier.height(12.dp))
    when(cameraPanel){
-    "GALLERY"->{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${galleryItems.size} saved items",color=Muted,fontSize=11.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty())Text("Your CameraLab photos and videos will appear here.",color=Muted,fontSize=12.sp);galleryItems.forEach{item->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(12.dp)).background(Card).padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp)};TextButton(onClick={try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,if(item.kind=="PHOTO")"image/*" else "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}catch(_:Exception){status="No compatible media viewer"}}){Text("Open")}}}}
+    "GALLERY"->{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${galleryItems.size} saved items",color=Muted,fontSize=11.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty())Text("Your CameraLab photos and videos will appear here.",color=Muted,fontSize=12.sp);galleryItems.forEach{item->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(12.dp)).background(Card).border(1.dp,Color.White.copy(alpha=.08f),RoundedCornerShape(12.dp)).padding(10.dp),verticalAlignment=Alignment.CenterVertically){GalleryThumbnail(item);Spacer(Modifier.width(11.dp));Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=2);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp);Text(if(item.kind=="PHOTO")"IMAGE" else "VIDEO",color=Mint,fontSize=8.sp,fontWeight=FontWeight.Bold)};TextButton(onClick={try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,if(item.kind=="PHOTO")"image/*" else "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}catch(_:Exception){status="No compatible media viewer"}}){Text("Open")}}}}
     "DIAGNOSTICS"->{Text("PREVIEW HEALTH",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(previewHealth,color=Color.White,fontSize=12.sp);TextButton(onClick={recoveryToken++;status="Releasing camera and retrying…";focusPoint=null}){Text("Recover camera")};TextButton(onClick={diagnosticText=diagnoseCamera(ctx,chosen)}){Text("Run selected-camera test")};if(diagnosticText.isNotEmpty())Text(diagnosticText,color=Color.White,fontSize=10.sp,lineHeight=15.sp);Text("${sensorInventory.size} Android camera and physical sensor entries",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);sensorInventory.forEach{sensor->Column(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){Text("${sensor.kind} • ${sensor.facing} • ID ${sensor.id}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("Focal ${sensor.focal} • Pixels ${sensor.pixels} • Hardware ${sensor.hardware}",color=Muted,fontSize=9.sp);Text("Flash ${sensor.flash} • AF ${sensor.autofocus} • ${sensor.capabilities}",color=Muted,fontSize=9.sp);Text(if(sensor.rawSupported)"RAW supported" else "RAW not reported",color=if(sensor.rawSupported)Mint else Muted,fontSize=9.sp)}}}
     else->{
      Text("CAMERA INVENTORY",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
