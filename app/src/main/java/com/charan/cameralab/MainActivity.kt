@@ -236,13 +236,13 @@ private fun scanCameraLenses(context:Context,cameraXIds:Set<String>):List<Lens>{
    val focalText=if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable"
    val deviceEntry=Triple(id,facing,focal)
    when(facing){CameraSelector.LENS_FACING_FRONT->deviceFront.add(deviceEntry);CameraSelector.LENS_FACING_BACK->deviceRear.add(deviceEntry);else->deviceExternal.add(deviceEntry)}
-   if(Build.VERSION.SDK_INT>=29){
+   if(Build.VERSION.SDK_INT>=28){
     characteristics.physicalCameraIds.forEach{physicalId->
      try{
-      val physical=manager.getCameraCharacteristics(physicalId)
-      val physicalFacing=physical.get(CameraCharacteristics.LENS_FACING)?:facing
-      val physicalFocal=physical.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
-      val streamMap=physical.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+      val physical=if(Build.VERSION.SDK_INT>=29)manager.getCameraCharacteristics(physicalId) else null
+      val physicalFacing=physical?.get(CameraCharacteristics.LENS_FACING)?:facing
+      val physicalFocal=physical?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
+      val streamMap=physical?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?:characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
       val canPreview=!streamMap?.getOutputSizes(android.graphics.SurfaceTexture::class.java).isNullOrEmpty()
       if(canPreview){
        val entry=Triple(id,physicalId,physicalFocal)
@@ -345,7 +345,7 @@ private fun GalleryThumbnail(item:GalleryItem){
   camera=null;photo=null;video=null
   val textureView=physicalPreviewView
   if(textureView==null){status="Preparing direct physical-lens preview…";return@LaunchedEffect}
-  if(Build.VERSION.SDK_INT<29){status="Direct physical-lens preview requires Android 10 or newer";return@LaunchedEffect}
+  if(Build.VERSION.SDK_INT<28){status="Direct physical-lens preview requires Android 9 or newer";return@LaunchedEffect}
   physicalLensController?.stop()
   val physicalController=PhysicalLensPreviewController(
    ctx,chosen?:return@LaunchedEffect,selectedPhysicalCameraId!!,textureView
@@ -486,7 +486,7 @@ private fun GalleryThumbnail(item:GalleryItem){
   }
  Box(Modifier.fillMaxSize().background(Color.Black)){
   if(allowed){
-   if(selectedPhysicalCameraId!=null&&Build.VERSION.SDK_INT>=29){
+   if(selectedPhysicalCameraId!=null&&Build.VERSION.SDK_INT>=28){
     AndroidView(
      factory={TextureView(it).also{v->physicalPreviewView=v}},
      modifier=Modifier.fillMaxSize(),
