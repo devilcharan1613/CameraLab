@@ -115,7 +115,7 @@ internal class PhysicalLensPreviewController(
         }
     }
 
-    private fun choosePreviewSize(sizes: Array<Size>): Size {
+    private fun choosePreviewSize(sizes: Array<out Size>): Size {
         if (sizes.isEmpty()) return Size(1280, 720)
         return sizes
             .filter { it.width <= 1920 && it.height <= 1080 }
