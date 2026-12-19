@@ -58,11 +58,12 @@ import kotlinx.coroutines.withTimeout
 import android.database.Cursor
 
 private val Bg=Color(0xFF050D17); private val Card=Color(0xFF101F2E); private val Mint=Color(0xFF48E0C1); private val Muted=Color(0xFF9BB0C1)
-private data class Lens(val id:String,val name:String,val facing:Int,val focal:String)
+private data class Lens(val id:String,val name:String,val facing:Int,val focal:String,val cameraXAvailable:Boolean)
 private data class SensorInfo(
  val id:String, val kind:String, val facing:String, val focal:String,
  val pixels:String, val hardware:String, val flash:String, val autofocus:String,
- val capabilities:String, val standalone:Boolean, val rawSupported:Boolean
+ val capabilities:String, val standalone:Boolean, val rawSupported:Boolean,
+ val parentCameraId:String? = null
 )
 private data class GalleryItem(val uri:Uri,val name:String,val kind:String,val size:Long,val date:Long)
 
@@ -129,18 +130,28 @@ private fun scanCameraSensors(context:Context):List<SensorInfo>{
  val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
  val standaloneIds=manager.cameraIdList.toSet()
  val logicalPhysical=linkedMapOf<String,String>()
- for(id in manager.cameraIdList){
+
+ // Physical IDs are reported by a logical multi-camera. On Android 10+,
+ // CameraManager can query metadata for physical IDs even when they cannot
+ // be opened as independent camera devices.
+ for(parentId in manager.cameraIdList){
   try{
-   val c=manager.getCameraCharacteristics(id)
-   if(Build.VERSION.SDK_INT>=28) c.physicalCameraIds.forEach{physical->
-    if(!logicalPhysical.containsKey(physical)) logicalPhysical[physical]=id
+   val parent=manager.getCameraCharacteristics(parentId)
+   if(Build.VERSION.SDK_INT>=28){
+    parent.physicalCameraIds.forEach{physicalId->
+     if(!logicalPhysical.containsKey(physicalId))logicalPhysical[physicalId]=parentId
+    }
    }
   }catch(_:Exception){}
  }
- val all=linkedMapOf<String,Pair<String,Boolean>>()
- manager.cameraIdList.forEach{all[it]=Pair(it,true)}
- if(Build.VERSION.SDK_INT>=29) logicalPhysical.keys.forEach{if(!all.containsKey(it))all[it]=Pair(logicalPhysical[it]?:it,false)}
- return all.keys.mapNotNull{id->
+
+ val allIds=linkedSetOf<String>().apply{
+  addAll(manager.cameraIdList)
+  if(Build.VERSION.SDK_INT>=29)addAll(logicalPhysical.keys)
+ }
+
+ return allIds.map{id->
+  val parentId=logicalPhysical[id]
   try{
    val c=manager.getCameraCharacteristics(id)
    val facing=when(c.get(CameraCharacteristics.LENS_FACING)){
@@ -166,10 +177,28 @@ private fun scanCameraSensors(context:Context):List<SensorInfo>{
    if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW))names.add("RAW")
    if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT))names.add("Depth")
    if(Build.VERSION.SDK_INT>=28&&caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA))names.add("Logical multi-camera")
-   val logicalParent=logicalPhysical[id]
-   SensorInfo(id,if(logicalParent!=null)"Physical sensor" else if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA))"Logical multi-camera" else "Camera device",facing,focal,px,hw,if(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true)"Yes" else "No/unknown",if(c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)!=null)"Reported" else "Not reported",names.joinToString().ifEmpty{"No extra capabilities reported"},id in standaloneIds,caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW))
-  }catch(_:Exception){null}
- }
+   SensorInfo(
+    id,
+    if(parentId!=null)"Physical sensor" else if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA))"Logical multi-camera" else "Camera device",
+    facing,focal,px,hw,
+    if(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true)"Yes" else "No/unknown",
+    if(c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)!=null)"Reported" else "Not reported",
+    names.joinToString().ifEmpty{"No extra capabilities reported"},
+    id in standaloneIds,
+    caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW),
+    parentId
+   )
+  }catch(e:Exception){
+   // Keep the ID visible even when the vendor does not expose full metadata.
+   SensorInfo(
+    id,
+    if(parentId!=null)"Physical sensor" else "Camera device",
+    "Unknown","Not reported","Not reported","Unknown","Unknown","Unknown",
+    "Metadata unavailable: ${e.message?: "vendor camera service error"}",
+    id in standaloneIds,false,parentId
+   )
+  }
+ }.sortedWith(compareBy<SensorInfo>({it.facing!="Rear"},{it.kind=="Physical sensor"},{it.id}))
 }
 
 class MainActivity:ComponentActivity(){
@@ -187,7 +216,7 @@ class MainActivity:ComponentActivity(){
  var previewHealth by remember{mutableStateOf("Waiting for preview frames")}; var lastFrameAt by remember{mutableLongStateOf(0L)}; var analysisEnabled by remember{mutableStateOf(true)}; var recoveryToken by remember{mutableIntStateOf(0)}; var recoveryAttempts by remember{mutableIntStateOf(0)}; var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var mode by remember{mutableStateOf("PHOTO")}; var photoResolution by remember{mutableStateOf("12 MP")}; var photoAspect by remember{mutableStateOf("4:3")}; var photoTimer by remember{mutableIntStateOf(0)}; var timerCountdown by remember{mutableIntStateOf(0)}; var captureInProgress by remember{mutableStateOf(false)}; var rawCaptureInProgress by remember{mutableStateOf(false)}; val scope=rememberCoroutineScope(); var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
  var recording by remember{mutableStateOf<Recording?>(null)}; var recordStarting by remember{mutableStateOf(false)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var diagnosticText by remember{mutableStateOf("")}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}
- LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;lenses=p.availableCameraInfos.map{ci->val c=Camera2CameraInfo.from(ci);val face=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(c.cameraId,if(face==CameraSelector.LENS_FACING_FRONT)"Front selfie" else rearName(fl),face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Unknown"})}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?:lenses.firstOrNull()?.id;status="Ready • ${lenses.size} camera IDs"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
+ LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;val cameraXIds=p.availableCameraInfos.mapNotNull{ci->try{Camera2CameraInfo.from(ci).cameraId}catch(_:Exception){null}}.toSet();val manager=ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager;lenses=manager.cameraIdList.mapNotNull{id->try{val c=manager.getCameraCharacteristics(id);val face=c.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(id,when(face){CameraSelector.LENS_FACING_FRONT->"Front camera";CameraSelector.LENS_FACING_BACK->rearName(fl);else->"External camera"},face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Focal length unavailable"},id in cameraXIds)}catch(_:Exception){null}}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?.takeIf{id->lenses.any{it.id==id&&it.cameraXAvailable}}?:lenses.firstOrNull{it.cameraXAvailable}?.id;status="Ready • ${lenses.size} Android camera IDs • ${lenses.count{it.cameraXAvailable}} CameraX selectable"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
  LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress){
  val p=provider?:return@LaunchedEffect
  if(rawCaptureInProgress){p.unbindAll();camera=null;photo=null;video=null;status="Camera2 RAW capture in progress";return@LaunchedEffect}
