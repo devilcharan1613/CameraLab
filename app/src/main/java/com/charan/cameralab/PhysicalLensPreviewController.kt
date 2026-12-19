@@ -32,7 +32,7 @@ import java.util.concurrent.Executors
  * The parent is opened, then the preview and JPEG outputs are routed to the
  * selected physical ID with OutputConfiguration.setPhysicalCameraId().
  */
-@RequiresApi(Build.VERSION_CODES.Q)
+@RequiresApi(Build.VERSION_CODES.P)
 internal class PhysicalLensPreviewController(
     context: Context,
     private val logicalCameraId: String,
@@ -73,7 +73,9 @@ internal class PhysicalLensPreviewController(
     private fun openPhysicalPreview(texture: SurfaceTexture) {
         if (stopped || cameraDevice != null) return
         try {
-            val characteristics = cameraManager.getCameraCharacteristics(physicalCameraId)
+            val characteristics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                cameraManager.getCameraCharacteristics(physicalCameraId)
+            else cameraManager.getCameraCharacteristics(logicalCameraId)
             val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val previewSize = choosePreviewSize(
                 streamMap?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
@@ -100,7 +102,9 @@ internal class PhysicalLensPreviewController(
                             val values = ContentValues().apply {
                                 put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CameraLab")
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CameraLab")
+                                }
                             }
                             val uri = appContext.contentResolver.insert(
                                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
