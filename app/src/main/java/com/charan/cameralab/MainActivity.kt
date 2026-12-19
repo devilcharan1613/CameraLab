@@ -27,9 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -156,10 +153,9 @@ private fun CameraLabScreen(
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            androidx.compose.foundation.Image(
                 painter = painterResource(R.drawable.cameralab_logo),
                 contentDescription = "CameraLab logo",
-                tint = Color.Unspecified,
                 modifier = Modifier.size(54.dp)
             )
             Spacer(Modifier.width(12.dp))
@@ -191,7 +187,7 @@ private fun CameraLabScreen(
                 CameraPreview(cameraId = selected, modifier = Modifier.fillMaxSize())
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.CameraAlt, null, tint = Muted, modifier = Modifier.size(42.dp))
+                    Text("◉", color = Muted, fontSize = 42.sp)
                     Spacer(Modifier.height(8.dp))
                     Text("Select a camera to start preview", color = Muted)
                 }
@@ -208,7 +204,7 @@ private fun CameraLabScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Detected camera IDs", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             FilledTonalButton(onClick = onRescan, contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)) {
-                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                Text("↻", fontSize = 18.sp)
                 Spacer(Modifier.width(5.dp))
                 Text("Rescan")
             }
@@ -255,7 +251,7 @@ private fun CameraCard(camera: CameraInfo, selected: Boolean, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Panel2), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.CameraAlt, null, tint = Mint)
+            Text("◉", color = Mint, fontSize = 21.sp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
