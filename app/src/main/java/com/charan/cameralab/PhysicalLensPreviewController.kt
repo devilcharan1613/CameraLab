@@ -75,7 +75,7 @@ internal class PhysicalLensPreviewController(
             val characteristics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 cameraManager.getCameraCharacteristics(physicalCameraId)
             else cameraManager.getCameraCharacteristics(logicalCameraId)
-            val afModes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES).orEmpty()
+            val afModes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
             physicalAfMode = when {
                 afModes.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) ->
                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
@@ -83,7 +83,7 @@ internal class PhysicalLensPreviewController(
                     CaptureRequest.CONTROL_AF_MODE_AUTO
                 else -> CaptureRequest.CONTROL_AF_MODE_OFF
             }
-            val aeModes = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES).orEmpty()
+            val aeModes = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES) ?: intArrayOf()
             physicalAeMode = if (aeModes.contains(CaptureRequest.CONTROL_AE_MODE_ON)) {
                 CaptureRequest.CONTROL_AE_MODE_ON
             } else {
