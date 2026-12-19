@@ -10,7 +10,7 @@ CameraLab is a native Android camera app with a camera-first shooting interface 
 - Inset-aware top and bottom controls, with subtle safe-area borders.
 - Photo and standard video modes.
 - A live lens selector that opens one chosen camera/lens at a time.
-- CameraX camera IDs open through CameraX; physical sensors inside a logical multi-camera use a dedicated Camera2 preview output routed to the selected physical camera ID on supported Android 10+ devices.
+- CameraX camera IDs open through CameraX; physical sensors inside a logical multi-camera use a dedicated Camera2 preview output routed to the selected physical camera ID on supported Android 9+ devices.
 - Direct physical-lens mode supports still JPEG capture when the device supports the required preview-plus-JPEG session. It stays in photo mode because direct physical-lens video is not implemented yet.
 - Camera inventory shows standalone camera IDs and nested physical sensors separately, including parent logical camera IDs and focal-length metadata.
 - Zoom, exposure compensation, flash, tap-to-focus and a 3x3 composition grid.
@@ -66,7 +66,7 @@ No automated unit, integration or UI test suite is currently configured. Physica
 
 ## Important limitations
 
-- Physical camera IDs nested inside a logical multi-camera cannot be opened directly with CameraManager.openCamera(). On Android 10+ CameraLab opens the parent logical camera and routes a preview/JPEG output to the selected physical ID when the device advertises the needed stream configuration. Vendor camera HALs may reject a physical stream or a preview-plus-JPEG combination; those lenses remain unavailable for direct capture on that device.
+- Physical camera IDs nested inside a logical multi-camera cannot be opened directly with CameraManager.openCamera(). On Android 9+ CameraLab opens the parent logical camera and routes a preview/JPEG output to the selected physical ID when the device advertises the needed stream configuration. Vendor camera HALs may reject a physical stream or a preview-plus-JPEG combination; those lenses remain unavailable for direct capture on that device.
 - Camera labels inferred from focal lengths are estimates, not guaranteed hardware identities.
 - Slow-motion capture depends on a device-advertised constrained high-speed configuration. If the selected camera reports no supported 120+ FPS profile, slow motion is unavailable. Current slow-motion recordings do not include audio.
 - Manual exposure, ISO, focus, white balance, stabilization and frame-rate requests are hardware-dependent and may be ignored or rejected.
