@@ -294,15 +294,15 @@ class MainActivity:ComponentActivity(){
  if(!opened)status="Camera ID $id could not start after 2 attempts. Tap Recover camera or try another camera ID."
 }
  LaunchedEffect(camera){if(camera!=null){while(true){delay(1500);val now=android.os.SystemClock.elapsedRealtime();if(lastFrameAt==0L||now-lastFrameAt>2500L)previewHealth="No preview frames received";}}}
- LaunchedEffect(zoom,ev,manualEnabled,iso,shutterSeconds,focusDiopters,whiteBalance,selectedFpsRange,videoEisEnabled,videoOisEnabled,camera){
+ LaunchedEffect(zoom,ev,manualEnabled,iso,shutterSeconds,focusDiopters,whiteBalance,selectedFpsRange,videoCapabilities,videoEisEnabled,videoOisEnabled,camera){
  val cam=camera?:return@LaunchedEffect
  cam.cameraControl.setZoomRatio(zoom.coerceAtLeast(1f))
  if(!manualEnabled)cam.cameraControl.setExposureCompensationIndex(ev)
  try{
   val options=CaptureRequestOptions.Builder()
    .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE,whiteBalance)
-   .setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,if(videoEisEnabled)CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
-   .setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,if(videoOisEnabled)CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+  if(videoCapabilities.electronicStabilization)options.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,if(videoEisEnabled)CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+  if(videoCapabilities.opticalStabilization)options.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,if(videoOisEnabled)CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
   if(selectedFpsRange!=null&&!manualEnabled)options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,selectedFpsRange)
   if(manualEnabled){
    options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_OFF)
