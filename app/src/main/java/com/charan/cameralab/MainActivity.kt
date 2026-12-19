@@ -601,7 +601,30 @@ private fun GalleryMediaViewer(items:List<GalleryItem>,index:Int,onIndexChange:(
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(when(cameraPanel){"GALLERY"->"YOUR CAPTURES";"DIAGNOSTICS"->"CAMERA DIAGNOSTICS";else->"CAMERA CONTROLS"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("✕",color=Muted,fontSize=22.sp,modifier=Modifier.clickable{cameraPanel=null})}
    Spacer(Modifier.height(12.dp))
    when(cameraPanel){
-    "GALLERY"->{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${galleryItems.size} saved items",color=Muted,fontSize=11.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty())Text("Your CameraLab photos and videos will appear here.",color=Muted,fontSize=12.sp);galleryItems.forEachIndexed{index,item->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(12.dp)).background(Card).border(1.dp,Color.White.copy(alpha=.08f),RoundedCornerShape(12.dp)).clickable{galleryViewerIndex=index}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){GalleryThumbnail(item);Spacer(Modifier.width(11.dp));Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=2);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp);Text(if(item.kind=="PHOTO")"IMAGE" else "VIDEO",color=Mint,fontSize=8.sp,fontWeight=FontWeight.Bold)};TextButton(onClick={galleryViewerIndex=index}){Text("View")}}}}}}
+    "GALLERY"->{
+      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+       Text("${galleryItems.size} saved items",color=Muted,fontSize=11.sp,modifier=Modifier.weight(1f))
+       TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}
+      }
+      if(galleryItems.isEmpty())Text("Your CameraLab photos and videos will appear here.",color=Muted,fontSize=12.sp)
+      galleryItems.forEachIndexed{index,item->
+       Row(
+        Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(12.dp))
+         .background(Card).border(1.dp,Color.White.copy(alpha=.08f),RoundedCornerShape(12.dp))
+         .clickable{galleryViewerIndex=index}.padding(10.dp),
+        verticalAlignment=Alignment.CenterVertically
+       ){
+        GalleryThumbnail(item)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)){
+         Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=2)
+         Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp)
+         Text(if(item.kind=="PHOTO")"IMAGE" else "VIDEO",color=Mint,fontSize=8.sp,fontWeight=FontWeight.Bold)
+        }
+        TextButton(onClick={galleryViewerIndex=index}){Text("View")}
+       }
+      }
+     }
     "DIAGNOSTICS"->{Text("PREVIEW HEALTH",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(previewHealth,color=Color.White,fontSize=12.sp);TextButton(onClick={recoveryToken++;status="Releasing camera and retrying…";focusPoint=null}){Text("Recover camera")};TextButton(onClick={diagnosticText=diagnoseCamera(ctx,selectedPhysicalCameraId?:chosen)}){Text("Run selected-camera test")};if(diagnosticText.isNotEmpty())Text(diagnosticText,color=Color.White,fontSize=10.sp,lineHeight=15.sp);Text("${sensorInventory.size} Android camera and physical sensor entries",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);sensorInventory.forEach{sensor->Column(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){Text("${sensor.kind} • ${sensor.facing} • ID ${sensor.id}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("Focal ${sensor.focal} • Pixels ${sensor.pixels} • Hardware ${sensor.hardware}",color=Muted,fontSize=9.sp);Text("Flash ${sensor.flash} • AF ${sensor.autofocus} • ${sensor.capabilities}",color=Muted,fontSize=9.sp);Text(if(sensor.rawSupported)"RAW supported" else "RAW not reported",color=if(sensor.rawSupported)Mint else Muted,fontSize=9.sp)}}}
     else->{
      Text("CAMERA INVENTORY",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
