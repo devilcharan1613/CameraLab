@@ -403,10 +403,10 @@ class MainActivity:ComponentActivity(){
   }else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Camera permission needed",color=Color.White)}
  if(gridOn)Canvas(Modifier.fillMaxSize()){for(i in 1..2){val x=size.width*i/3f;val y=size.height*i/3f;drawLine(Color.White.copy(alpha=.5f),Offset(x,0f),Offset(x,size.height),1.dp.toPx());drawLine(Color.White.copy(alpha=.5f),Offset(0f,y),Offset(size.width,y),1.dp.toPx())}}
  focusPoint?.let{p->Canvas(Modifier.fillMaxSize()){drawCircle(Mint,22.dp.toPx(),p,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))}}
- Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0x99000000)).padding(horizontal=18.dp,vertical=14.dp)){
+ Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=10.dp,vertical=8.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xDD071521)).border(1.dp,Mint.copy(alpha=.28f),RoundedCornerShape(18.dp)).padding(horizontal=14.dp,vertical=12.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CAMERALAB",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(if(recOn)"● RECORDING" else status,color=if(recOn)Color.Red else Muted,fontSize=9.sp,maxLines=1)};Text(if(recOn)String.format(Locale.US,"%02d:%02d",recordedMillis/60000,(recordedMillis/1000)%60) else "LIVE",color=if(recOn)Color.Red else Mint,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(end=12.dp));Text("↻",color=Color.White,fontSize=24.sp,modifier=Modifier.clickable{val target=if(lenses.firstOrNull{it.id==chosen}?.facing==CameraSelector.LENS_FACING_FRONT)CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT;val next=lenses.firstOrNull{it.facing==target&&it.cameraXAvailable};if(next!=null){chosen=next.id;status="Switching camera"}else status="No camera found"})}
  }
- Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xE6000000)).padding(horizontal=16.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal=8.dp,vertical=8.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF2050D17)).border(1.dp,Mint.copy(alpha=.24f),RoundedCornerShape(24.dp)).padding(horizontal=16.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally){
   if(mode!="SLOW_MO"){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}}
   Spacer(Modifier.height(10.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
@@ -434,19 +434,56 @@ class MainActivity:ComponentActivity(){
    Text("▣",color=Color.White,fontSize=23.sp,modifier=Modifier.clickable{galleryItems=loadGallery(ctx);cameraPanel="GALLERY"})
   }
   Spacer(Modifier.height(10.dp))
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){lenses.filter{it.cameraXAvailable}.take(4).forEach{l->Text(if(chosen==l.id)"● ${l.name}" else l.name,color=if(chosen==l.id)Mint else Color.White,fontSize=10.sp,modifier=Modifier.clickable{chosen=l.id}.padding(horizontal=5.dp,vertical=4.dp),maxLines=1)};Text("MORE",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable{cameraPanel="CONTROLS"})}
+  Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card.copy(alpha=.72f)).border(1.dp,Color.White.copy(alpha=.10f),RoundedCornerShape(12.dp)).clickable{cameraPanel="CONTROLS"}.padding(horizontal=14.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){Text("CAMERAS",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${lenses.size} entries",color=Muted,fontSize=10.sp);Text("  VIEW ALL  ›",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)}
  }
  if(cameraPanel!=null){
   Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable{cameraPanel=null})
-  Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.78f).clip(RoundedCornerShape(topStart=24.dp,topEnd=24.dp)).background(Bg).verticalScroll(rememberScrollState()).padding(18.dp)){
+  Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.84f).windowInsetsPadding(WindowInsets.navigationBars).clip(RoundedCornerShape(topStart=24.dp,topEnd=24.dp)).background(Bg).border(1.dp,Mint.copy(alpha=.28f),RoundedCornerShape(topStart=24.dp,topEnd=24.dp)).verticalScroll(rememberScrollState()).padding(18.dp)){
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(when(cameraPanel){"GALLERY"->"YOUR CAPTURES";"DIAGNOSTICS"->"CAMERA DIAGNOSTICS";else->"CAMERA CONTROLS"},color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("✕",color=Muted,fontSize=22.sp,modifier=Modifier.clickable{cameraPanel=null})}
    Spacer(Modifier.height(12.dp))
    when(cameraPanel){
     "GALLERY"->{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${galleryItems.size} saved items",color=Muted,fontSize=11.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty())Text("Your CameraLab photos and videos will appear here.",color=Muted,fontSize=12.sp);galleryItems.forEach{item->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(12.dp)).background(Card).padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp)};TextButton(onClick={try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,if(item.kind=="PHOTO")"image/*" else "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}catch(_:Exception){status="No compatible media viewer"}}){Text("Open")}}}}
     "DIAGNOSTICS"->{Text("PREVIEW HEALTH",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(previewHealth,color=Color.White,fontSize=12.sp);TextButton(onClick={recoveryToken++;status="Releasing camera and retrying…";focusPoint=null}){Text("Recover camera")};TextButton(onClick={diagnosticText=diagnoseCamera(ctx,chosen)}){Text("Run selected-camera test")};if(diagnosticText.isNotEmpty())Text(diagnosticText,color=Color.White,fontSize=10.sp,lineHeight=15.sp);Text("${sensorInventory.size} Android camera and physical sensor entries",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);sensorInventory.forEach{sensor->Column(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){Text("${sensor.kind} • ${sensor.facing} • ID ${sensor.id}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("Focal ${sensor.focal} • Pixels ${sensor.pixels} • Hardware ${sensor.hardware}",color=Muted,fontSize=9.sp);Text("Flash ${sensor.flash} • AF ${sensor.autofocus} • ${sensor.capabilities}",color=Muted,fontSize=9.sp);Text(if(sensor.rawSupported)"RAW supported" else "RAW not reported",color=if(sensor.rawSupported)Mint else Muted,fontSize=9.sp)}}}
     else->{
-     Text("LENS",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
-     lenses.forEach{l->Row(Modifier.fillMaxWidth().clickable{if(l.cameraXAvailable){chosen=l.id;cameraPanel=null;status="Selected ${l.name}"}else status="This camera ID is not independently available in CameraX"}.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){Text(l.name,color=Color.White,modifier=Modifier.weight(1f));Text(if(chosen==l.id)"SELECTED" else if(l.cameraXAvailable)"SELECT" else "UNAVAILABLE",color=if(chosen==l.id)Mint else Muted,fontSize=9.sp)}}
+     Text("CAMERA INVENTORY",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
+     Text("Each Android camera ID is shown as its own entry. Selectable cameras can be opened directly by CameraX.",color=Muted,fontSize=10.sp,lineHeight=14.sp)
+     Row(verticalAlignment=Alignment.CenterVertically){Text("CAMERA DEVICES",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${lenses.size} detected",color=Muted,fontSize=9.sp)}
+     lenses.forEachIndexed{index,l->
+      val facingLabel=when(l.facing){CameraSelector.LENS_FACING_FRONT->"FRONT";CameraSelector.LENS_FACING_BACK->"REAR";else->"EXTERNAL"}
+      val isSelected=chosen==l.id
+      Column(
+       Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(14.dp))
+        .background(if(isSelected)Color(0xFF102B2A) else Card)
+        .border(1.dp,if(isSelected)Mint.copy(alpha=.65f) else Color.White.copy(alpha=.12f),RoundedCornerShape(14.dp))
+        .clickable{if(l.cameraXAvailable){chosen=l.id;cameraPanel=null;status="Selected ${l.name} • ID ${l.id}"}else status="Camera ID ${l.id} is not independently selectable by CameraX"}
+        .padding(12.dp)
+      ){
+       Row(verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){
+         Text("CAMERA ${index+1}  •  $facingLabel",color=if(isSelected)Mint else Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold)
+         Text(l.name,color=Color.White,fontSize=11.sp)
+        }
+        Text(if(isSelected)"ACTIVE" else if(l.cameraXAvailable)"SELECT" else "INFO ONLY",color=if(isSelected)Mint else Muted,fontSize=9.sp,fontWeight=FontWeight.Bold)
+       }
+       Spacer(Modifier.height(5.dp))
+       Text("ID ${l.id}  •  ${l.focal}",color=Muted,fontSize=9.sp)
+       Text(if(l.cameraXAvailable)"Available as a separate CameraX camera" else "Reported by Android, but not independently openable through CameraX",color=if(l.cameraXAvailable)Mint else Muted,fontSize=9.sp)
+      }
+     }
+     val physicalSensors=sensorInventory.filter{it.kind=="Physical sensor"}
+     if(physicalSensors.isNotEmpty()){
+      Divider(color=Card)
+      Row(verticalAlignment=Alignment.CenterVertically){Text("PHYSICAL SENSORS",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${physicalSensors.size} reported",color=Muted,fontSize=9.sp)}
+      Text("These sensors are exposed inside a logical camera. Android does not necessarily allow each one to be opened as a separate camera.",color=Muted,fontSize=10.sp,lineHeight=14.sp)
+      physicalSensors.forEachIndexed{index,sensor->
+       Column(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(12.dp)).background(Card).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).padding(11.dp)){
+        Text("SENSOR ${index+1}  •  ${sensor.facing}",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)
+        Text("Physical ID ${sensor.id}",color=Color.White,fontSize=10.sp)
+        Text("Parent logical camera: ${sensor.parentCameraId ?: "Not reported"}",color=Muted,fontSize=9.sp)
+        Text("Focal ${sensor.focal}  •  Pixels ${sensor.pixels}",color=Muted,fontSize=9.sp)
+       }
+      }
+     }
      Divider(color=Card)
      Text("ZOOM  ${"%.1f".format(zoom)}x",color=Color.White,fontSize=11.sp);Slider(value=zoom,onValueChange={zoom=it},valueRange=1f..8f)
      Row(verticalAlignment=Alignment.CenterVertically){Text("Exposure  ${ev} EV",color=Color.White,modifier=Modifier.weight(1f));TextButton(onClick={ev=0}){Text("Reset")}};Slider(value=ev.toFloat(),onValueChange={ev=it.toInt()},valueRange=-3f..3f,steps=5)
