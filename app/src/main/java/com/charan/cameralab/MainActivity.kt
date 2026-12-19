@@ -9,6 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import android.hardware.camera2.CaptureRequest
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.*
@@ -60,11 +63,31 @@ class MainActivity:ComponentActivity(){
  var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
  var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var mode by remember{mutableStateOf("PHOTO")}; var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
- var recording by remember{mutableStateOf<Recording?>(null)}; var recOn by remember{mutableStateOf(false)}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}
+ var recording by remember{mutableStateOf<Recording?>(null)}; var recOn by remember{mutableStateOf(false)}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}
  LaunchedEffect(allowed){if(allowed){val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;lenses=p.availableCameraInfos.map{ci->val c=Camera2CameraInfo.from(ci);val face=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(c.cameraId,if(face==CameraSelector.LENS_FACING_FRONT)"Front selfie" else rearName(fl),face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Unknown"})}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?:lenses.firstOrNull()?.id;status="Ready • ${lenses.size} camera IDs"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
  LaunchedEffect(provider,chosen,previewView,allowed){val p=provider?:return@LaunchedEffect;val id=chosen?:return@LaunchedEffect;if(!allowed||previewView==null)return@LaunchedEffect
  try{val selector=CameraSelector.Builder().addCameraFilter{list->list.filter{Camera2CameraInfo.from(it).cameraId==id}}.build();val pv=Preview.Builder().build();val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build();val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build();val vc=VideoCapture.withOutput(rec);p.unbindAll();pv.setSurfaceProvider(previewView!!.surfaceProvider);camera=p.bindToLifecycle(owner,selector,pv,cap,vc);photo=cap;video=vc;camera?.cameraControl?.setZoomRatio(zoom);status="Camera ID $id active"}catch(e:Exception){status="Cannot open ID $id: ${e.message}"}}
- LaunchedEffect(zoom,ev){camera?.cameraControl?.setZoomRatio(zoom.coerceAtLeast(1f));camera?.cameraControl?.setExposureCompensationIndex(ev)}
+ LaunchedEffect(zoom,ev,manualEnabled,iso,shutterSeconds,focusDiopters,whiteBalance,camera){
+ val cam=camera?:return@LaunchedEffect
+ cam.cameraControl.setZoomRatio(zoom.coerceAtLeast(1f))
+ if(!manualEnabled)cam.cameraControl.setExposureCompensationIndex(ev)
+ try{
+  val options=CaptureRequestOptions.Builder()
+   .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE,whiteBalance)
+  if(manualEnabled){
+   options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_OFF)
+    .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY,iso.toInt())
+    .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME,(shutterSeconds*1_000_000_000L).toLong().coerceAtLeast(1L))
+    .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF)
+    .setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE,focusDiopters)
+  }else{
+   options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON)
+    .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+  }
+  Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
+   .addListener({status=if(manualEnabled)"Pro controls applied (hardware permitting)" else "Automatic exposure and focus"},ContextCompat.getMainExecutor(ctx))
+ }catch(e:Exception){status="Camera does not support one or more selected Pro controls"}
+}
  fun takePhoto(){val c=photo?:return;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.jpg";val v=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"image/jpeg");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/CameraLab")};val out=ImageCapture.OutputFileOptions.Builder(ctx.contentResolver,MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();c.flashMode=flash;c.takePicture(out,ContextCompat.getMainExecutor(ctx),object:ImageCapture.OnImageSavedCallback{override fun onImageSaved(r:ImageCapture.OutputFileResults){status="Photo saved in Pictures/CameraLab"};override fun onError(e:ImageCaptureException){status="Photo failed: ${e.message}"}})}
  fun record(){if(recOn){recording?.stop();recording=null;recOn=false;return};val v=video?:return;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.mp4";val cv=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/CameraLab")};var pending=v.output.prepareRecording(ctx,MediaStoreOutputOptions.Builder(ctx.contentResolver,MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build());if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)pending=pending.withAudioEnabled();recording=pending.start(ContextCompat.getMainExecutor(ctx)){e->when(e){is VideoRecordEvent.Start->{recOn=true;status="Recording video…"};is VideoRecordEvent.Finalize->{recOn=false;status=if(e.hasError())"Video error ${e.error}" else "Video saved in Movies/CameraLab"}}}}
  Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(14.dp)){
@@ -85,10 +108,23 @@ class MainActivity:ComponentActivity(){
  Slider(value=zoom,onValueChange={zoom=it},valueRange=1f..8f)
  Row(verticalAlignment=Alignment.CenterVertically){Text("Exposure",color=Color.White,modifier=Modifier.weight(1f));Text("${ev} EV",color=Mint)};Slider(value=ev.toFloat(),onValueChange={ev=it.toInt()},valueRange=-3f..3f,steps=5)
  Row(verticalAlignment=Alignment.CenterVertically){Text("Flash",color=Muted);listOf("Off" to 0,"Auto" to 1,"On" to 2).forEach{(n,v)->FilterChip(selected=flash==v,onClick={flash=v},label={Text(n)})}}
+ Spacer(Modifier.height(12.dp))
+ Row(verticalAlignment=Alignment.CenterVertically){Text("PRO CONTROLS",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.weight(1f));Text(if(manualEnabled)"MANUAL" else "AUTO",color=Muted,fontSize=10.sp);Switch(checked=manualEnabled,onCheckedChange={manualEnabled=it})}
+ if(manualEnabled){
+  Text("ISO \${iso.toInt()}",color=Color.White,fontSize=11.sp)
+  Slider(value=iso,onValueChange={iso=it},valueRange=50f..3200f,steps=62)
+  val shutterDenom=(1f/shutterSeconds).toInt().coerceAtLeast(2)
+  Text("Shutter 1/\$shutterDenom sec",color=Color.White,fontSize=11.sp)
+  Slider(value=shutterSeconds,onValueChange={shutterSeconds=it},valueRange=0.000125f..0.5f)
+  Text("Focus \${"%.2f".format(focusDiopters)} D",color=Color.White,fontSize=11.sp)
+  Slider(value=focusDiopters,onValueChange={focusDiopters=it},valueRange=0f..10f)
+ }else{Text("Auto ISO • Auto shutter • Continuous autofocus",color=Muted,fontSize=10.sp)}
+ Text("WHITE BALANCE",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
+ Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,"Day" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,"Cloud" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,"Tungsten" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT).forEach{(label,value)->FilterChip(selected=whiteBalance==value,onClick={whiteBalance=value},label={Text(label,fontSize=9.sp)})}}
  Spacer(Modifier.height(8.dp));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){Button(onClick={if(mode=="PHOTO")takePhoto()else record()},shape=CircleShape,modifier=Modifier.size(82.dp),colors=ButtonDefaults.buttonColors(containerColor=if(recOn)Color(0xFFB3261E)else Mint),contentPadding=PaddingValues(0.dp)){Text(if(mode=="VIDEO"&&recOn)"■" else if(mode=="VIDEO")"●" else "●",fontSize=30.sp,color=Color.White)}}
  Text(if(mode=="PHOTO")"Tap to capture photo" else if(recOn)"Tap to stop recording" else "Tap to start video recording",color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally),fontSize=11.sp)
  Spacer(Modifier.height(10.dp));Text(status,color=Mint,fontSize=11.sp);Text("Camera inventory",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp);lenses.forEach{Text("${it.name} • ID ${it.id} • ${it.focal}",color=Color.White,fontSize=11.sp,modifier=Modifier.padding(3.dp))}
  if(!allowed)Button(onClick=ask){Text("Grant permissions")}
- Text("Tap the preview to focus and meter exposure. Use the ↻ button to switch front/rear cameras. Lens labels are estimates from Android metadata. Macro or ultra-wide may be hidden inside a logical camera and not separately selectable. ISO, shutter speed, manual focus and white balance controls are not yet included.",color=Muted,fontSize=10.sp,lineHeight=15.sp)
+ Text("Tap the preview to focus and meter exposure. Use the ↻ button to switch front/rear cameras. Lens labels are estimates from Android metadata. Macro or ultra-wide may be hidden inside a logical camera and not separately selectable. Manual controls depend on Camera2 hardware and firmware support. RAW/DNG is not yet implemented.",color=Muted,fontSize=10.sp,lineHeight=15.sp)
  }}
 private fun rearName(f:List<Float>):String{if(f.isEmpty())return "Rear camera";val lo=f.minOrNull()?:return "Rear camera";val hi=f.maxOrNull()?:lo;return when{hi/lo>=1.7f&&lo<=3f->"Rear multi-focal";lo<=2f->"Ultra-wide (possible)";hi>=6f->"Telephoto (possible)";else->"Rear main"}}
