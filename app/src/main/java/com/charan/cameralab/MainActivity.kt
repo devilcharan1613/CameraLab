@@ -179,7 +179,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @Composable private fun CameraScreen(allowed:Boolean,ask:()->Unit){
- val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current
+ val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current; val analysisExecutor=remember{java.util.concurrent.Executors.newSingleThreadExecutor()}; DisposableEffect(Unit){onDispose{analysisExecutor.shutdown()}}
  var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}
  var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var sensorInventory by remember{mutableStateOf<List<SensorInfo>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
  var previewHealth by remember{mutableStateOf("Waiting for preview frames")}; var lastFrameAt by remember{mutableLongStateOf(0L)}; var analysisEnabled by remember{mutableStateOf(true)}; var recoveryToken by remember{mutableIntStateOf(0)}; var recoveryAttempts by remember{mutableIntStateOf(0)}; var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
@@ -204,7 +204,7 @@ class MainActivity:ComponentActivity(){
     val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(selectedQuality,FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
     val vc=VideoCapture.withOutput(rec)
     val analysis=ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-    analysis.setAnalyzer(ContextCompat.getMainExecutor(ctx),PreviewHealthAnalyzer{health,stamp->previewHealth=health;lastFrameAt=stamp})
+    analysis.setAnalyzer(analysisExecutor,PreviewHealthAnalyzer{health,stamp->ContextCompat.getMainExecutor(ctx).execute{previewHealth=health;lastFrameAt=stamp}})
     pv.setSurfaceProvider(surface.surfaceProvider)
     camera=try{p.bindToLifecycle(owner,selector,pv,cap,vc,analysis)}catch(analysisError:Exception){analysis.clearAnalyzer();p.unbindAll();pv.setSurfaceProvider(surface.surfaceProvider);p.bindToLifecycle(owner,selector,pv,cap,vc)}
     photo=cap;video=vc
