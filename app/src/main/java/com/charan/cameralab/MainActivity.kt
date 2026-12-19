@@ -2,6 +2,10 @@ package com.charan.cameralab
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraCharacteristics
+import android.os.Build
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.MediaStore
@@ -48,6 +52,57 @@ import java.util.Locale
 
 private val Bg=Color(0xFF050D17); private val Card=Color(0xFF101F2E); private val Mint=Color(0xFF48E0C1); private val Muted=Color(0xFF9BB0C1)
 private data class Lens(val id:String,val name:String,val facing:Int,val focal:String)
+private data class SensorInfo(
+ val id:String, val kind:String, val facing:String, val focal:String,
+ val pixels:String, val hardware:String, val flash:String, val autofocus:String,
+ val capabilities:String, val standalone:Boolean
+)
+private fun scanCameraSensors(context:Context):List<SensorInfo>{
+ val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+ val standaloneIds=manager.cameraIdList.toSet()
+ val logicalPhysical=linkedMapOf<String,String>()
+ for(id in manager.cameraIdList){
+  try{
+   val c=manager.getCameraCharacteristics(id)
+   if(Build.VERSION.SDK_INT>=28) c.physicalCameraIds.forEach{physical->
+    if(!logicalPhysical.containsKey(physical)) logicalPhysical[physical]=id
+   }
+  }catch(_:Exception){}
+ }
+ val all=linkedMapOf<String,Pair<String,Boolean>>()
+ manager.cameraIdList.forEach{all[it]=Pair(it,true)}
+ if(Build.VERSION.SDK_INT>=29) logicalPhysical.keys.forEach{if(!all.containsKey(it))all[it]=Pair(logicalPhysical[it]?:it,false)}
+ return all.keys.mapNotNull{id->
+  try{
+   val c=manager.getCameraCharacteristics(id)
+   val facing=when(c.get(CameraCharacteristics.LENS_FACING)){
+    CameraCharacteristics.LENS_FACING_FRONT->"Front"
+    CameraCharacteristics.LENS_FACING_BACK->"Rear"
+    CameraCharacteristics.LENS_FACING_EXTERNAL->"External"
+    else->"Unknown"
+   }
+   val focal=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString{ "%.1f mm".format(it) }?: "Not reported"
+   val px=c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.let{"${it.width} × ${it.height}"}?: "Not reported"
+   val hw=when(c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)){
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY->"Legacy"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED->"Limited"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL->"Full"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3->"Level 3"
+    CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL->"External"
+    else->"Unknown"
+   }
+   val caps=c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet()?:emptySet()
+   val names=mutableListOf<String>()
+   if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE))names.add("Photo/video")
+   if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR))names.add("Manual sensor")
+   if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW))names.add("RAW")
+   if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT))names.add("Depth")
+   if(Build.VERSION.SDK_INT>=28&&caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA))names.add("Logical multi-camera")
+   val logicalParent=logicalPhysical[id]
+   SensorInfo(id,if(logicalParent!=null)"Physical sensor" else if(caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA))"Logical multi-camera" else "Camera device",facing,focal,px,hw,if(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE)==true)"Yes" else "No/unknown",if(c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)!=null)"Reported" else "Not reported",names.joinToString().ifEmpty{"No extra capabilities reported"},id in standaloneIds)
+  }catch(_:Exception){null}
+ }
+}
 
 class MainActivity:ComponentActivity(){
  private var allowed by mutableStateOf(false)
@@ -60,11 +115,11 @@ class MainActivity:ComponentActivity(){
 @Composable private fun CameraScreen(allowed:Boolean,ask:()->Unit){
  val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current
  var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}
- var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
+ var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var sensorInventory by remember{mutableStateOf<List<SensorInfo>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
  var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var mode by remember{mutableStateOf("PHOTO")}; var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
  var recording by remember{mutableStateOf<Recording?>(null)}; var recOn by remember{mutableStateOf(false)}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}
- LaunchedEffect(allowed){if(allowed){val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;lenses=p.availableCameraInfos.map{ci->val c=Camera2CameraInfo.from(ci);val face=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(c.cameraId,if(face==CameraSelector.LENS_FACING_FRONT)"Front selfie" else rearName(fl),face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Unknown"})}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?:lenses.firstOrNull()?.id;status="Ready • ${lenses.size} camera IDs"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
+ LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;lenses=p.availableCameraInfos.map{ci->val c=Camera2CameraInfo.from(ci);val face=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(c.cameraId,if(face==CameraSelector.LENS_FACING_FRONT)"Front selfie" else rearName(fl),face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Unknown"})}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?:lenses.firstOrNull()?.id;status="Ready • ${lenses.size} camera IDs"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
  LaunchedEffect(provider,chosen,previewView,allowed){val p=provider?:return@LaunchedEffect;val id=chosen?:return@LaunchedEffect;if(!allowed||previewView==null)return@LaunchedEffect
  try{val selector=CameraSelector.Builder().addCameraFilter{list->list.filter{Camera2CameraInfo.from(it).cameraId==id}}.build();val pv=Preview.Builder().build();val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build();val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build();val vc=VideoCapture.withOutput(rec);p.unbindAll();pv.setSurfaceProvider(previewView!!.surfaceProvider);camera=p.bindToLifecycle(owner,selector,pv,cap,vc);photo=cap;video=vc;camera?.cameraControl?.setZoomRatio(zoom);status="Camera ID $id active"}catch(e:Exception){status="Cannot open ID $id: ${e.message}"}}
  LaunchedEffect(zoom,ev,manualEnabled,iso,shutterSeconds,focusDiopters,whiteBalance,camera){
@@ -124,6 +179,16 @@ class MainActivity:ComponentActivity(){
  Spacer(Modifier.height(8.dp));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){Button(onClick={if(mode=="PHOTO")takePhoto()else record()},shape=CircleShape,modifier=Modifier.size(82.dp),colors=ButtonDefaults.buttonColors(containerColor=if(recOn)Color(0xFFB3261E)else Mint),contentPadding=PaddingValues(0.dp)){Text(if(mode=="VIDEO"&&recOn)"■" else if(mode=="VIDEO")"●" else "●",fontSize=30.sp,color=Color.White)}}
  Text(if(mode=="PHOTO")"Tap to capture photo" else if(recOn)"Tap to stop recording" else "Tap to start video recording",color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally),fontSize=11.sp)
  Spacer(Modifier.height(10.dp));Text(status,color=Mint,fontSize=11.sp);Text("Camera inventory",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp);lenses.forEach{Text("${it.name} • ID ${it.id} • ${it.focal}",color=Color.White,fontSize=11.sp,modifier=Modifier.padding(3.dp))}
+ Text("ALL CAMERA SENSORS (CAMERA2)",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.padding(top=10.dp))
+ Text("${sensorInventory.size} camera entries reported by Android, including queryable physical sensors.",color=Muted,fontSize=10.sp)
+ sensorInventory.forEach{sensor->
+  Column(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically){Text("${sensor.kind} • ${sensor.facing}",color=Color.White,fontWeight=FontWeight.Bold,fontSize=11.sp,modifier=Modifier.weight(1f));Text(if(sensor.standalone)"Standalone ID" else "Physical only",color=Mint,fontSize=9.sp)}
+   Text("ID ${sensor.id} • Focal: ${sensor.focal} • Array: ${sensor.pixels}",color=Muted,fontSize=10.sp)
+   Text("Hardware: ${sensor.hardware} • Flash: ${sensor.flash} • AF: ${sensor.autofocus}",color=Muted,fontSize=10.sp)
+   Text("Capabilities: ${sensor.capabilities}",color=Muted,fontSize=10.sp)
+  }
+ }
  if(!allowed)Button(onClick=ask){Text("Grant permissions")}
  Text("Tap the preview to focus and meter exposure. Use the ↻ button to switch front/rear cameras. Lens labels are estimates from Android metadata. Macro or ultra-wide may be hidden inside a logical camera and not separately selectable. Manual controls depend on Camera2 hardware and firmware support. RAW/DNG is not yet implemented.",color=Muted,fontSize=10.sp,lineHeight=15.sp)
  }}
