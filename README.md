@@ -60,9 +60,9 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Validation status
 
-The repository's GitHub Actions workflow builds the debug APK with `gradle assembleDebug` and uploads it as a workflow artifact. A successful build verifies compilation and packaging only. It does not replace on-device tests of preview, capture, camera switching, high-speed recording, RAW capture, audio or stabilization.
+The repository's GitHub Actions workflow runs `gradle testDebugUnitTest`, builds the debug APK with `gradle assembleDebug`, and uploads the APK as a workflow artifact. JVM tests cover the Camera2 preview/JPEG stream-size selection and fallback cases. A successful build verifies compilation and packaging only. It does not replace on-device tests of preview, capture, camera switching, high-speed recording, RAW capture, audio or stabilization.
 
-No automated unit, integration or UI test suite is currently configured. Physical-device validation is still required, especially for high-speed recording profiles and camera preview recovery on the OnePlus 10R.
+Physical-device validation is still required, especially for direct physical-lens preview and capture, high-speed recording profiles and camera preview recovery on the OnePlus 10R.
 
 ## Important limitations
 
