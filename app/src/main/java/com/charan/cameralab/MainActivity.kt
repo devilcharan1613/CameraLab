@@ -68,7 +68,7 @@ import kotlinx.coroutines.withTimeout
 import android.database.Cursor
 
 private val Bg=Color(0xFF050D17); private val Card=Color(0xFF101F2E); private val Mint=Color(0xFF48E0C1); private val Muted=Color(0xFF9BB0C1)
-private data class Lens(val id:String,val name:String,val facing:Int,val focal:String,val cameraXAvailable:Boolean)
+private data class Lens(val id:String,val name:String,val facing:Int,val focal:String,val cameraXAvailable:Boolean,val physicalCameraId:String?=null){val key:String get()=physicalCameraId?.let{"physical:$it"}?: "device:$id"}
 private data class SensorInfo(
  val id:String, val kind:String, val facing:String, val focal:String,
  val pixels:String, val hardware:String, val flash:String, val autofocus:String,
@@ -223,29 +223,67 @@ private fun scanCameraSensors(context:Context):List<SensorInfo>{
 
 private fun scanCameraLenses(context:Context,cameraXIds:Set<String>):List<Lens>{
  val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
- val allIds=linkedSetOf<String>().apply{addAll(manager.cameraIdList);addAll(cameraXIds)}
- return allIds.map{id->
+ val deviceRear=mutableListOf<Triple<String,Int,Float>>()
+ val deviceFront=mutableListOf<Triple<String,Int,Float>>()
+ val deviceExternal=mutableListOf<Triple<String,Int,Float>>()
+ val physicalRear=mutableListOf<Triple<String,String,Float>>()
+ val physicalFront=mutableListOf<Triple<String,String,Float>>()
+ cameraXIds.forEach{id->
   try{
-   val c=manager.getCameraCharacteristics(id)
-   val facing=c.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
-   val focalLengths=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList()
-   Lens(
-    id,
-    when(facing){
-     CameraSelector.LENS_FACING_FRONT->"Front camera"
-     CameraSelector.LENS_FACING_BACK->rearName(focalLengths)
-     else->"External camera"
-    },
-    facing,
-    focalLengths.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Focal length unavailable"},
-    id in cameraXIds
-   )
-  }catch(_:Exception){
-   Lens(id,"Camera ID",CameraSelector.LENS_FACING_BACK,"Metadata unavailable",id in cameraXIds)
-  }
- }.sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}))
+   val characteristics=manager.getCameraCharacteristics(id)
+   val facing=characteristics.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
+   val focal=characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
+   val focalText=if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable"
+   val deviceEntry=Triple(id,facing,focal)
+   when(facing){CameraSelector.LENS_FACING_FRONT->deviceFront.add(deviceEntry);CameraSelector.LENS_FACING_BACK->deviceRear.add(deviceEntry);else->deviceExternal.add(deviceEntry)}
+   if(Build.VERSION.SDK_INT>=28){
+    characteristics.physicalCameraIds.forEach{physicalId->
+     try{
+      val physical=if(Build.VERSION.SDK_INT>=29)manager.getCameraCharacteristics(physicalId) else null
+      val physicalFacing=physical?.get(CameraCharacteristics.LENS_FACING)?:facing
+      val physicalFocal=physical?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
+      val streamMap=physical?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?:characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+      val canPreview=!streamMap?.getOutputSizes(android.graphics.SurfaceTexture::class.java).isNullOrEmpty()
+      if(canPreview){
+       val entry=Triple(id,physicalId,physicalFocal)
+       if(physicalFacing==CameraSelector.LENS_FACING_FRONT)physicalFront.add(entry)
+       else if(physicalFacing==CameraSelector.LENS_FACING_BACK)physicalRear.add(entry)
+      }
+     }catch(_:Exception){}
+    }
+   }
+  }catch(_:Exception){}
+ }
+ val deviceLenses=mutableListOf<Lens>()
+ deviceRear.sortedBy{it.third}.forEachIndexed{index,entry->
+  val (id,facing,focal)=entry
+  val name=if(deviceRear.size==1)"Rear camera" else "Rear camera ${index+1}"
+  deviceLenses.add(Lens(id,name,facing,if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true))
+ }
+ deviceFront.sortedBy{it.third}.forEachIndexed{index,entry->
+  val (id,facing,focal)=entry
+  val name=if(deviceFront.size==1)"Front" else "Front camera ${index+1}"
+  deviceLenses.add(Lens(id,name,facing,if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true))
+ }
+ deviceExternal.forEachIndexed{index,entry->
+  val (id,facing,focal)=entry
+  deviceLenses.add(Lens(id,"External camera ${index+1}",facing,if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true))
+ }
+ val physicalEntries=mutableListOf<Lens>()
+ physicalRear.sortedBy{it.third}.forEachIndexed{index,entry->
+  val (parentId,physicalId,focal)=entry
+  physicalEntries.add(Lens(parentId,"Rear lens ${index+1}",CameraSelector.LENS_FACING_BACK,
+   if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true,physicalId))
+ }
+ physicalFront.sortedBy{it.third}.forEachIndexed{index,entry->
+  val (parentId,physicalId,focal)=entry
+  physicalEntries.add(Lens(parentId,if(physicalFront.size==1)"Front lens" else "Front lens ${index+1}",
+   CameraSelector.LENS_FACING_FRONT,
+   if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true,physicalId))
+ }
+ return (deviceLenses+physicalEntries).distinctBy{it.key}
+  .sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_BACK},{it.physicalCameraId==null},{it.name},{it.id}))
 }
-
 class MainActivity:ComponentActivity(){
  private var allowed by mutableStateOf(false)
  private val ask=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){ allowed=it[Manifest.permission.CAMERA]==true }
@@ -276,14 +314,31 @@ private fun GalleryThumbnail(item:GalleryItem){
 
 @Composable private fun CameraScreen(allowed:Boolean,ask:()->Unit){
  val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current; val analysisExecutor=remember{java.util.concurrent.Executors.newSingleThreadExecutor()}; DisposableEffect(Unit){onDispose{analysisExecutor.shutdown()}}
- var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}; var slowMotionTextureView by remember{mutableStateOf<TextureView?>(null)}
+ var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}; var physicalPreviewView by remember{mutableStateOf<TextureView?>(null)}; var physicalLensController by remember{mutableStateOf<PhysicalLensPreviewController?>(null)}; var selectedPhysicalCameraId by remember{mutableStateOf<String?>(null)}; var slowMotionTextureView by remember{mutableStateOf<TextureView?>(null)}
  var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var sensorInventory by remember{mutableStateOf<List<SensorInfo>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
  var previewHealth by remember{mutableStateOf("Waiting for preview frames")}; var lastFrameAt by remember{mutableLongStateOf(0L)}; var analysisEnabled by remember{mutableStateOf(true)}; var recoveryToken by remember{mutableIntStateOf(0)}; var recoveryAttempts by remember{mutableIntStateOf(0)}; var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var cameraPanel by remember{mutableStateOf<String?>(null)}; var mode by remember{mutableStateOf("PHOTO")}; var photoResolution by remember{mutableStateOf("12 MP")}; var photoAspect by remember{mutableStateOf("4:3")}; var photoTimer by remember{mutableIntStateOf(0)}; var timerCountdown by remember{mutableIntStateOf(0)}; var captureInProgress by remember{mutableStateOf(false)}; var rawCaptureInProgress by remember{mutableStateOf(false)}; val scope=rememberCoroutineScope(); var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
  var recording by remember{mutableStateOf<Recording?>(null)}; var recordStarting by remember{mutableStateOf(false)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var diagnosticText by remember{mutableStateOf("")}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}; var videoCapabilities by remember{mutableStateOf(VideoCaptureCapabilities(emptyList(),false,false))}; var selectedFpsRange by remember{mutableStateOf<Range<Int>?>(null)}; var videoEisEnabled by remember{mutableStateOf(false)}; var videoOisEnabled by remember{mutableStateOf(false)}; var highSpeedProfiles by remember{mutableStateOf<List<HighSpeedProfile>>(emptyList())}; var selectedHighSpeedProfile by remember{mutableStateOf<HighSpeedProfile?>(null)}; var slowMotionRecorder by remember{mutableStateOf<HighSpeedVideoRecorder?>(null)}
- LaunchedEffect(chosen){
+ val latestPhysicalController by rememberUpdatedState(physicalLensController)
+ val physicalLensSelected by rememberUpdatedState(selectedPhysicalCameraId!=null)
+ DisposableEffect(owner){
+  var wasStopped=false
+  val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
+   if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP){
+    wasStopped=true
+    latestPhysicalController?.stop()
+   }
+   if(event==androidx.lifecycle.Lifecycle.Event.ON_START&&wasStopped){
+    wasStopped=false
+    if(physicalLensSelected)recoveryToken++
+   }
+  }
+  owner.lifecycle.addObserver(observer)
+  onDispose{owner.lifecycle.removeObserver(observer)}
+ }
+ LaunchedEffect(chosen,selectedPhysicalCameraId){
   try{
-   videoCapabilities=scanVideoCaptureCapabilities(ctx,chosen)
+   videoCapabilities=scanVideoCaptureCapabilities(ctx,selectedPhysicalCameraId?:chosen)
    selectedFpsRange=null
    videoEisEnabled=false
    videoOisEnabled=false
@@ -299,9 +354,25 @@ private fun GalleryThumbnail(item:GalleryItem){
    status="Video capabilities unavailable: ${e.message}"
   }
  }
- LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;val cameraXIds=p.availableCameraInfos.mapNotNull{ci->try{Camera2CameraInfo.from(ci).cameraId}catch(_:Exception){null}}.toSet();lenses=scanCameraLenses(ctx,cameraXIds);chosen=chosen?.takeIf{id->lenses.any{it.id==id&&it.cameraXAvailable}}?:lenses.firstOrNull{it.cameraXAvailable}?.id;status="Ready • ${lenses.size} Android camera IDs • ${lenses.count{it.cameraXAvailable}} CameraX selectable"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
- LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress,mode,recOn,recordStarting){
+ LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;val cameraXIds=p.availableCameraInfos.mapNotNull{ci->try{Camera2CameraInfo.from(ci).cameraId}catch(_:Exception){null}}.toSet();lenses=scanCameraLenses(ctx,cameraXIds);val defaultLens=lenses.firstOrNull{it.physicalCameraId==null&&it.facing==CameraSelector.LENS_FACING_BACK}?:lenses.firstOrNull{it.physicalCameraId==null};chosen=chosen?.takeIf{id->lenses.any{it.id==id&&it.physicalCameraId==null&&it.cameraXAvailable}}?:defaultLens?.id;selectedPhysicalCameraId=null;status="Ready • ${lenses.size} selectable camera/lens options"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
+ LaunchedEffect(provider,chosen,selectedPhysicalCameraId,previewView,physicalPreviewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress,mode,recOn,recordStarting){
  val p=provider?:return@LaunchedEffect
+ if(selectedPhysicalCameraId!=null){
+  p.unbindAll()
+  camera=null;photo=null;video=null
+  val textureView=physicalPreviewView
+  if(textureView==null){status="Preparing direct physical-lens preview…";return@LaunchedEffect}
+  if(Build.VERSION.SDK_INT<28){status="Direct physical-lens preview requires Android 9 or newer";return@LaunchedEffect}
+  physicalLensController?.stop()
+  val physicalController=PhysicalLensPreviewController(
+   ctx,chosen?:return@LaunchedEffect,selectedPhysicalCameraId!!,textureView
+  ){message->ContextCompat.getMainExecutor(ctx).execute{status=message}}
+  physicalLensController=physicalController
+  physicalController.start()
+  return@LaunchedEffect
+ }
+ physicalLensController?.stop()
+ physicalLensController=null
  if(rawCaptureInProgress){p.unbindAll();camera=null;photo=null;video=null;status="Camera2 RAW capture in progress";return@LaunchedEffect}
  if(mode=="SLOW_MO"&&(recOn||recordStarting)){p.unbindAll();camera=null;photo=null;video=null;status="Starting Camera2 high-speed session";return@LaunchedEffect}
  val id=chosen?:return@LaunchedEffect
@@ -376,7 +447,23 @@ private fun GalleryThumbnail(item:GalleryItem){
    .addListener({status=if(manualEnabled)"Pro controls applied (hardware permitting)" else "Automatic exposure and focus"},ContextCompat.getMainExecutor(ctx))
  }catch(e:Exception){status="Camera does not support one or more selected Pro controls"}
 }
- fun takePhoto(){if(rawCaptureInProgress)return;val c=photo?:return;if(captureInProgress)return;captureInProgress=true;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.jpg";val v=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"image/jpeg");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/CameraLab")};val out=ImageCapture.OutputFileOptions.Builder(ctx.contentResolver,MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();c.flashMode=flash;c.takePicture(out,ContextCompat.getMainExecutor(ctx),object:ImageCapture.OnImageSavedCallback{override fun onImageSaved(r:ImageCapture.OutputFileResults){captureInProgress=false;galleryItems=loadGallery(ctx);status="Photo saved in Pictures/CameraLab"};override fun onError(e:ImageCaptureException){captureInProgress=false;status="Photo failed: ${e.message}"}})}
+ fun takePhoto(){
+  if(rawCaptureInProgress||captureInProgress)return
+  if(selectedPhysicalCameraId!=null){
+   val directController=physicalLensController
+   if(directController==null){status="Selected physical lens is still opening";return}
+   captureInProgress=true
+   val started=directController.capturePhoto{uri->
+    ContextCompat.getMainExecutor(ctx).execute{
+     captureInProgress=false
+     if(uri!=null){galleryItems=loadGallery(ctx);status="Physical lens photo saved"}
+     else status="Physical lens photo failed or is unsupported"
+    }
+   }
+   if(!started){captureInProgress=false;status="This physical lens does not support JPEG capture"}
+   return
+  }
+  val c=photo?:return;captureInProgress=true;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.jpg";val v=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"image/jpeg");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/CameraLab")};val out=ImageCapture.OutputFileOptions.Builder(ctx.contentResolver,MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();c.flashMode=flash;c.takePicture(out,ContextCompat.getMainExecutor(ctx),object:ImageCapture.OnImageSavedCallback{override fun onImageSaved(r:ImageCapture.OutputFileResults){captureInProgress=false;galleryItems=loadGallery(ctx);status="Photo saved in Pictures/CameraLab"};override fun onError(e:ImageCaptureException){captureInProgress=false;status="Photo failed: ${e.message}"}})}
  fun record(){if(rawCaptureInProgress)return;if(recOn){recording?.stop();return};if(recordStarting)return;val v=video?:return;recordStarting=true;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.mp4";val cv=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/CameraLab")};var pending=v.output.prepareRecording(ctx,MediaStoreOutputOptions.Builder(ctx.contentResolver,MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build());if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)pending=pending.withAudioEnabled();recording=pending.start(ContextCompat.getMainExecutor(ctx)){e->when(e){is VideoRecordEvent.Start->{recordStarting=false;recOn=true;recPaused=false;recordedMillis=0L;status="Recording video…"};is VideoRecordEvent.Status->{recordedMillis=e.recordingStats.recordedDurationNanos/1_000_000L};is VideoRecordEvent.Pause->{recPaused=true;status="Recording paused"};is VideoRecordEvent.Resume->{recPaused=false;status="Recording resumed"};is VideoRecordEvent.Finalize->{recordStarting=false;recOn=false;recPaused=false;recording=null;galleryItems=loadGallery(ctx);status=if(e.hasError())"Video error ${e.error}" else "Video saved in Movies/CameraLab"}}}}
   fun slowMotionRecord(){
    val active=slowMotionRecorder
@@ -416,11 +503,19 @@ private fun GalleryThumbnail(item:GalleryItem){
   }
  Box(Modifier.fillMaxSize().background(Color.Black)){
   if(allowed){
-   AndroidView(
-    factory={PreviewView(it).also{v->v.scaleType=PreviewView.ScaleType.FILL_CENTER;v.implementationMode=PreviewView.ImplementationMode.COMPATIBLE;previewView=v}},
-    modifier=Modifier.fillMaxSize().then(if(mode=="SLOW_MO"&&(recOn||recordStarting))Modifier.alpha(0f)else Modifier),
-    update={previewView=it}
-   )
+   if(selectedPhysicalCameraId!=null&&Build.VERSION.SDK_INT>=28){
+    AndroidView(
+     factory={TextureView(it).also{v->physicalPreviewView=v}},
+     modifier=Modifier.fillMaxSize(),
+     update={physicalPreviewView=it}
+    )
+   }else{
+    AndroidView(
+     factory={PreviewView(it).also{v->v.scaleType=PreviewView.ScaleType.FILL_CENTER;v.implementationMode=PreviewView.ImplementationMode.COMPATIBLE;previewView=v}},
+     modifier=Modifier.fillMaxSize().then(if(mode=="SLOW_MO"&&(recOn||recordStarting))Modifier.alpha(0f)else Modifier),
+     update={previewView=it}
+    )
+   }
    if(mode=="SLOW_MO"){
     AndroidView(
      factory={TextureView(it).also{v->slowMotionTextureView=v}},
@@ -432,20 +527,20 @@ private fun GalleryThumbnail(item:GalleryItem){
  if(gridOn)Canvas(Modifier.fillMaxSize()){for(i in 1..2){val x=size.width*i/3f;val y=size.height*i/3f;drawLine(Color.White.copy(alpha=.5f),Offset(x,0f),Offset(x,size.height),1.dp.toPx());drawLine(Color.White.copy(alpha=.5f),Offset(0f,y),Offset(size.width,y),1.dp.toPx())}}
  focusPoint?.let{p->Canvas(Modifier.fillMaxSize()){drawCircle(Mint,22.dp.toPx(),p,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))}}
  Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=10.dp,vertical=8.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xDD071521)).border(1.dp,Mint.copy(alpha=.28f),RoundedCornerShape(18.dp)).padding(horizontal=14.dp,vertical=12.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CAMERALAB",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(if(recOn)"● RECORDING" else status,color=if(recOn)Color.Red else Muted,fontSize=9.sp,maxLines=1)};Text(if(recOn)String.format(Locale.US,"%02d:%02d",recordedMillis/60000,(recordedMillis/1000)%60) else "LIVE",color=if(recOn)Color.Red else Mint,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(end=12.dp));Text("↻",color=Color.White,fontSize=24.sp,modifier=Modifier.clickable{val target=if(lenses.firstOrNull{it.id==chosen}?.facing==CameraSelector.LENS_FACING_FRONT)CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT;val next=lenses.firstOrNull{it.facing==target&&it.cameraXAvailable};if(next!=null){chosen=next.id;status="Switching camera"}else status="No camera found"})}
+  Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CAMERALAB",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(if(recOn)"● RECORDING" else status,color=if(recOn)Color.Red else Muted,fontSize=9.sp,maxLines=1)};Text(if(recOn)String.format(Locale.US,"%02d:%02d",recordedMillis/60000,(recordedMillis/1000)%60) else "LIVE",color=if(recOn)Color.Red else Mint,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(end=12.dp));Text("↻",color=Color.White,fontSize=24.sp,modifier=Modifier.clickable{val currentFacing=lenses.firstOrNull{it.id==chosen&&it.physicalCameraId==selectedPhysicalCameraId}?.facing?:CameraSelector.LENS_FACING_BACK;val target=if(currentFacing==CameraSelector.LENS_FACING_FRONT)CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT;val next=lenses.firstOrNull{it.facing==target&&it.physicalCameraId==null&&it.cameraXAvailable};if(next!=null){chosen=next.id;selectedPhysicalCameraId=null;mode="PHOTO";status="Switching camera"}else status="No camera found"})}
  }
  Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal=8.dp,vertical=8.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF2050D17)).border(1.dp,Mint.copy(alpha=.24f),RoundedCornerShape(24.dp)).padding(horizontal=16.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally){
-  if(mode!="SLOW_MO"){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}}
+  if(mode!="SLOW_MO"&&selectedPhysicalCameraId==null){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}} else if(selectedPhysicalCameraId!=null){Text("DIRECT PHYSICAL LENS PREVIEW",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)}
   Spacer(Modifier.height(10.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-   Text(if(mode=="SLOW_MO")"${selectedHighSpeedProfile?.captureFps ?: "SLOW"} FPS" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")10.sp else 22.sp,modifier=if(mode=="SLOW_MO")Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
+   Text(if(mode=="SLOW_MO")"${selectedHighSpeedProfile?.captureFps ?: "SLOW"} FPS" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")10.sp else 22.sp,modifier=if(mode=="SLOW_MO"||selectedPhysicalCameraId!=null)Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
    Text(when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{
-     if(!recOn&&!recordStarting){
+     if(selectedPhysicalCameraId==null&&!recOn&&!recordStarting){
       mode=when(mode){"PHOTO"->"VIDEO";"VIDEO"->if(highSpeedProfiles.isNotEmpty())"SLOW_MO" else {status="No high-speed recording profile is supported by this camera";"PHOTO"};else->"PHOTO"}
      }
     }.padding(horizontal=14.dp,vertical=8.dp))
    Button(
-    enabled=if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else if(mode=="SLOW_MO")!recordStarting&&highSpeedProfiles.isNotEmpty() else !recordStarting,
+    enabled=if(selectedPhysicalCameraId!=null)mode=="PHOTO"&&!captureInProgress else if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else if(mode=="SLOW_MO")!recordStarting&&highSpeedProfiles.isNotEmpty() else !recordStarting,
     onClick={
      when(mode){
       "PHOTO"->{if(photoTimer==0)takePhoto()else scope.launch{if(captureInProgress)return@launch;captureInProgress=true;for(t in photoTimer downTo 1){timerCountdown=t;delay(1000)};timerCountdown=0;captureInProgress=false;takePhoto()}}
@@ -463,11 +558,11 @@ private fun GalleryThumbnail(item:GalleryItem){
   }
   Spacer(Modifier.height(10.dp))
   LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
-    items(lenses.filter{it.cameraXAvailable},key={it.id}){lens->
-     val active=chosen==lens.id
-     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if(active)Color(0xFF123B36)else Card.copy(alpha=.85f)).border(1.dp,if(active)Mint.copy(alpha=.7f)else Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{if(!recOn&&!recordStarting){chosen=lens.id;status="Selected ${lens.name} • ID ${lens.id}"}}.padding(horizontal=11.dp,vertical=8.dp)){
+    items(lenses.filter{it.cameraXAvailable},key={it.key}){lens->
+     val active=chosen==lens.id&&selectedPhysicalCameraId==lens.physicalCameraId
+     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if(active)Color(0xFF123B36)else Card.copy(alpha=.85f)).border(1.dp,if(active)Mint.copy(alpha=.7f)else Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{if(!recOn&&!recordStarting){chosen=lens.id;selectedPhysicalCameraId=lens.physicalCameraId;mode="PHOTO";zoom=1f;if(lens.physicalCameraId!=null)previewView=null else physicalPreviewView=null;status=if(lens.physicalCameraId!=null)"Opening dedicated ${lens.name} preview…" else "Opening ${lens.name} camera…"}}.padding(horizontal=11.dp,vertical=8.dp)){
       Text(lens.name,color=if(active)Mint else Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,maxLines=1)
-      Text("ID ${lens.id}",color=Muted,fontSize=8.sp,maxLines=1)
+      Text(if(lens.physicalCameraId!=null)"DIRECT • ${lens.focal}" else "AUTO • ${lens.focal}",color=Muted,fontSize=8.sp,maxLines=1)
      }
     }
     item{Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Card.copy(alpha=.72f)).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{cameraPanel="CONTROLS"}.padding(horizontal=12.dp,vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("ALL",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("${lenses.size}",color=Muted,fontSize=8.sp)}}
@@ -480,19 +575,19 @@ private fun GalleryThumbnail(item:GalleryItem){
    Spacer(Modifier.height(12.dp))
    when(cameraPanel){
     "GALLERY"->{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${galleryItems.size} saved items",color=Muted,fontSize=11.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty())Text("Your CameraLab photos and videos will appear here.",color=Muted,fontSize=12.sp);galleryItems.forEach{item->Row(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(12.dp)).background(Card).border(1.dp,Color.White.copy(alpha=.08f),RoundedCornerShape(12.dp)).padding(10.dp),verticalAlignment=Alignment.CenterVertically){GalleryThumbnail(item);Spacer(Modifier.width(11.dp));Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=2);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp);Text(if(item.kind=="PHOTO")"IMAGE" else "VIDEO",color=Mint,fontSize=8.sp,fontWeight=FontWeight.Bold)};TextButton(onClick={try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,if(item.kind=="PHOTO")"image/*" else "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}catch(_:Exception){status="No compatible media viewer"}}){Text("Open")}}}}
-    "DIAGNOSTICS"->{Text("PREVIEW HEALTH",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(previewHealth,color=Color.White,fontSize=12.sp);TextButton(onClick={recoveryToken++;status="Releasing camera and retrying…";focusPoint=null}){Text("Recover camera")};TextButton(onClick={diagnosticText=diagnoseCamera(ctx,chosen)}){Text("Run selected-camera test")};if(diagnosticText.isNotEmpty())Text(diagnosticText,color=Color.White,fontSize=10.sp,lineHeight=15.sp);Text("${sensorInventory.size} Android camera and physical sensor entries",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);sensorInventory.forEach{sensor->Column(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){Text("${sensor.kind} • ${sensor.facing} • ID ${sensor.id}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("Focal ${sensor.focal} • Pixels ${sensor.pixels} • Hardware ${sensor.hardware}",color=Muted,fontSize=9.sp);Text("Flash ${sensor.flash} • AF ${sensor.autofocus} • ${sensor.capabilities}",color=Muted,fontSize=9.sp);Text(if(sensor.rawSupported)"RAW supported" else "RAW not reported",color=if(sensor.rawSupported)Mint else Muted,fontSize=9.sp)}}}
+    "DIAGNOSTICS"->{Text("PREVIEW HEALTH",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);Text(previewHealth,color=Color.White,fontSize=12.sp);TextButton(onClick={recoveryToken++;status="Releasing camera and retrying…";focusPoint=null}){Text("Recover camera")};TextButton(onClick={diagnosticText=diagnoseCamera(ctx,selectedPhysicalCameraId?:chosen)}){Text("Run selected-camera test")};if(diagnosticText.isNotEmpty())Text(diagnosticText,color=Color.White,fontSize=10.sp,lineHeight=15.sp);Text("${sensorInventory.size} Android camera and physical sensor entries",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold);sensorInventory.forEach{sensor->Column(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){Text("${sensor.kind} • ${sensor.facing} • ID ${sensor.id}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("Focal ${sensor.focal} • Pixels ${sensor.pixels} • Hardware ${sensor.hardware}",color=Muted,fontSize=9.sp);Text("Flash ${sensor.flash} • AF ${sensor.autofocus} • ${sensor.capabilities}",color=Muted,fontSize=9.sp);Text(if(sensor.rawSupported)"RAW supported" else "RAW not reported",color=if(sensor.rawSupported)Mint else Muted,fontSize=9.sp)}}}
     else->{
      Text("CAMERA INVENTORY",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
-     Text("Each Android camera ID is shown as its own entry. Selectable cameras can be opened directly by CameraX.",color=Muted,fontSize=10.sp,lineHeight=14.sp)
+     Text("Select a camera ID or a Camera2 physical lens. Physical lens options open through their parent logical camera and a dedicated physical output stream.",color=Muted,fontSize=10.sp,lineHeight=14.sp)
      Row(verticalAlignment=Alignment.CenterVertically){Text("CAMERA DEVICES",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${lenses.size} detected",color=Muted,fontSize=9.sp)}
      lenses.forEachIndexed{index,l->
       val facingLabel=when(l.facing){CameraSelector.LENS_FACING_FRONT->"FRONT";CameraSelector.LENS_FACING_BACK->"REAR";else->"EXTERNAL"}
-      val isSelected=chosen==l.id
+      val isSelected=chosen==l.id&&selectedPhysicalCameraId==l.physicalCameraId
       Column(
        Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(14.dp))
         .background(if(isSelected)Color(0xFF102B2A) else Card)
         .border(1.dp,if(isSelected)Mint.copy(alpha=.65f) else Color.White.copy(alpha=.12f),RoundedCornerShape(14.dp))
-        .clickable{if(l.cameraXAvailable){chosen=l.id;cameraPanel=null;status="Selected ${l.name} • ID ${l.id}"}else status="Camera ID ${l.id} is not independently selectable by CameraX"}
+        .clickable{if(l.cameraXAvailable){chosen=l.id;selectedPhysicalCameraId=l.physicalCameraId;cameraPanel=null;mode="PHOTO";if(l.physicalCameraId!=null)previewView=null else physicalPreviewView=null;status=if(l.physicalCameraId!=null)"Opening dedicated ${l.name} preview…" else "Opening ${l.name} camera…"}else status="Camera ID ${l.id} is not independently selectable"}
         .padding(12.dp)
       ){
        Row(verticalAlignment=Alignment.CenterVertically){
@@ -503,8 +598,8 @@ private fun GalleryThumbnail(item:GalleryItem){
         Text(if(isSelected)"ACTIVE" else if(l.cameraXAvailable)"SELECT" else "INFO ONLY",color=if(isSelected)Mint else Muted,fontSize=9.sp,fontWeight=FontWeight.Bold)
        }
        Spacer(Modifier.height(5.dp))
-       Text("ID ${l.id}  •  ${l.focal}",color=Muted,fontSize=9.sp)
-       Text(if(l.cameraXAvailable)"Available as a separate CameraX camera" else "Reported by Android, but not independently openable through CameraX",color=if(l.cameraXAvailable)Mint else Muted,fontSize=9.sp)
+       Text(if(l.physicalCameraId!=null)"Physical ID ${l.physicalCameraId} • Parent ${l.id}" else "Camera ID ${l.id} • ${l.focal}",color=Muted,fontSize=9.sp)
+       Text(if(l.physicalCameraId!=null)"Direct Camera2 preview routed to this physical sensor" else "Independent CameraX camera ID",color=Mint,fontSize=9.sp)
       }
      }
      val physicalSensors=sensorInventory.filter{it.kind=="Physical sensor"}
@@ -529,7 +624,7 @@ private fun GalleryThumbnail(item:GalleryItem){
      Row(verticalAlignment=Alignment.CenterVertically){Text("Resolution",color=Muted,modifier=Modifier.weight(1f));listOf("4 MP","8 MP","12 MP").forEach{v->FilterChip(selected=photoResolution==v,onClick={if(!recOn&&!captureInProgress)photoResolution=v},enabled=!recOn&&!captureInProgress,label={Text(v,fontSize=9.sp)})}}
      Row(verticalAlignment=Alignment.CenterVertically){Text("Aspect ratio",color=Muted,modifier=Modifier.weight(1f));listOf("4:3","16:9","1:1").forEach{v->FilterChip(selected=photoAspect==v,onClick={if(!recOn&&!captureInProgress)photoAspect=v},enabled=!recOn&&!captureInProgress,label={Text(v,fontSize=9.sp)})}}
      Row(verticalAlignment=Alignment.CenterVertically){Text("Timer",color=Muted,modifier=Modifier.weight(1f));listOf(0,3,5,10).forEach{v->FilterChip(selected=photoTimer==v,onClick={photoTimer=v},enabled=!captureInProgress,label={Text(if(v==0)"Off" else "${v}s",fontSize=9.sp)})}}
-     Row(verticalAlignment=Alignment.CenterVertically){Text("RAW / DNG",color=Color.White,modifier=Modifier.weight(1f));Text(if(sensorInventory.firstOrNull{it.id==chosen}?.rawSupported==true)"Supported" else "Unavailable",color=if(sensorInventory.firstOrNull{it.id==chosen}?.rawSupported==true)Mint else Muted,fontSize=9.sp);OutlinedButton(enabled=mode=="PHOTO"&&sensorInventory.firstOrNull{it.id==chosen}?.rawSupported==true&&!rawCaptureInProgress&&!captureInProgress&&!recOn&&!recordStarting&&chosen!=null,onClick={val rawCameraId=chosen;if(rawCameraId!=null)scope.launch{rawCaptureInProgress=true;captureInProgress=true;try{provider?.unbindAll();camera=null;photo=null;video=null;delay(500);withTimeout(30_000){RawDngCapture.capture(ctx,rawCameraId)};galleryItems=loadGallery(ctx);status="DNG saved"}catch(e:Exception){status="RAW capture unavailable: ${e.message?: "unknown error"}"}finally{rawCaptureInProgress=false;captureInProgress=false;recoveryToken++}}}){Text("Capture DNG")}}
+     Row(verticalAlignment=Alignment.CenterVertically){Text("RAW / DNG",color=Color.White,modifier=Modifier.weight(1f));Text(if(selectedPhysicalCameraId==null&&sensorInventory.firstOrNull{it.id==chosen}?.rawSupported==true)"Supported" else "Unavailable",color=if(selectedPhysicalCameraId==null&&sensorInventory.firstOrNull{it.id==chosen}?.rawSupported==true)Mint else Muted,fontSize=9.sp);OutlinedButton(enabled=selectedPhysicalCameraId==null&&mode=="PHOTO"&&sensorInventory.firstOrNull{it.id==chosen}?.rawSupported==true&&!rawCaptureInProgress&&!captureInProgress&&!recOn&&!recordStarting&&chosen!=null,onClick={val rawCameraId=chosen;if(rawCameraId!=null)scope.launch{rawCaptureInProgress=true;captureInProgress=true;try{provider?.unbindAll();camera=null;photo=null;video=null;delay(500);withTimeout(30_000){RawDngCapture.capture(ctx,rawCameraId)};galleryItems=loadGallery(ctx);status="DNG saved"}catch(e:Exception){status="RAW capture unavailable: ${e.message?: "unknown error"}"}finally{rawCaptureInProgress=false;captureInProgress=false;recoveryToken++}}}){Text("Capture DNG")}}
      Divider(color=Card)
      Text("VIDEO",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
      Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("SD" to Quality.SD,"HD" to Quality.HD,"FHD" to Quality.FHD,"UHD" to Quality.UHD).forEach{(label,q)->FilterChip(selected=selectedQuality==q,onClick={if(!recOn)selectedQuality=q},enabled=!recOn,label={Text(label,fontSize=9.sp)})}}
