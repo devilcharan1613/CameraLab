@@ -3,6 +3,9 @@ package com.charan.cameralab
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.ContentUris
+import android.net.Uri
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraCharacteristics
 import android.os.Build
@@ -49,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.database.Cursor
 
 private val Bg=Color(0xFF050D17); private val Card=Color(0xFF101F2E); private val Mint=Color(0xFF48E0C1); private val Muted=Color(0xFF9BB0C1)
 private data class Lens(val id:String,val name:String,val facing:Int,val focal:String)
@@ -57,6 +61,21 @@ private data class SensorInfo(
  val pixels:String, val hardware:String, val flash:String, val autofocus:String,
  val capabilities:String, val standalone:Boolean
 )
+private data class GalleryItem(val uri:Uri,val name:String,val kind:String,val size:Long,val date:Long)
+private fun loadGallery(context:Context):List<GalleryItem>{
+ val resolver=context.contentResolver
+ val found=mutableListOf<GalleryItem>()
+ fun read(collection:Uri,kind:String,relativePath:String){
+  val projection=arrayOf(MediaStore.MediaColumns._ID,MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.DATE_ADDED)
+  try{resolver.query(collection,projection,"${MediaStore.MediaColumns.RELATIVE_PATH} = ?",arrayOf(relativePath),"${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use{c->
+   val idCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);val nameCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);val sizeCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);val dateCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+   while(c.moveToNext()){val id=c.getLong(idCol);found.add(GalleryItem(ContentUris.withAppendedId(collection,id),c.getString(nameCol)?:"CameraLab media",kind,c.getLong(sizeCol),c.getLong(dateCol)))}
+  }}catch(_:Exception){}
+ }
+ read(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,"PHOTO","Pictures/CameraLab")
+ read(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,"VIDEO","Movies/CameraLab")
+ return found.sortedByDescending{it.date}
+}
 private fun scanCameraSensors(context:Context):List<SensorInfo>{
  val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
  val standaloneIds=manager.cameraIdList.toSet()
@@ -118,7 +137,7 @@ class MainActivity:ComponentActivity(){
  var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var sensorInventory by remember{mutableStateOf<List<SensorInfo>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
  var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var mode by remember{mutableStateOf("PHOTO")}; var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
- var recording by remember{mutableStateOf<Recording?>(null)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}
+ var recording by remember{mutableStateOf<Recording?>(null)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}
  LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;lenses=p.availableCameraInfos.map{ci->val c=Camera2CameraInfo.from(ci);val face=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(c.cameraId,if(face==CameraSelector.LENS_FACING_FRONT)"Front selfie" else rearName(fl),face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Unknown"})}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?:lenses.firstOrNull()?.id;status="Ready • ${lenses.size} camera IDs"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
  LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality){val p=provider?:return@LaunchedEffect;val id=chosen?:return@LaunchedEffect;if(!allowed||previewView==null)return@LaunchedEffect
  try{val selector=CameraSelector.Builder().addCameraFilter{list->list.filter{Camera2CameraInfo.from(it).cameraId==id}}.build();val pv=Preview.Builder().build();val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build();val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(selectedQuality,FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build();val vc=VideoCapture.withOutput(rec);p.unbindAll();pv.setSurfaceProvider(previewView!!.surfaceProvider);camera=p.bindToLifecycle(owner,selector,pv,cap,vc);photo=cap;video=vc;camera?.cameraControl?.setZoomRatio(zoom);status="Camera ID $id active"}catch(e:Exception){status="Cannot open ID $id: ${e.message}"}}
@@ -179,7 +198,7 @@ class MainActivity:ComponentActivity(){
  Spacer(Modifier.height(8.dp));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){Button(onClick={if(mode=="PHOTO")takePhoto()else record()},shape=CircleShape,modifier=Modifier.size(82.dp),colors=ButtonDefaults.buttonColors(containerColor=if(recOn)Color(0xFFB3261E)else Mint),contentPadding=PaddingValues(0.dp)){Text(if(mode=="VIDEO"&&recOn)"■" else if(mode=="VIDEO")"●" else "●",fontSize=30.sp,color=Color.White)}}
  Text(if(mode=="PHOTO")"Tap to capture photo" else if(recOn)"Tap to stop recording" else "Tap to start video recording",color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally),fontSize=11.sp);if(mode=="VIDEO"&&recOn){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){OutlinedButton(onClick={if(recPaused)recording?.resume()else recording?.pause()}){Text(if(recPaused)"Resume" else "Pause")};Spacer(Modifier.width(10.dp));OutlinedButton(onClick={recording?.stop()}){Text("Stop")}}}
  Spacer(Modifier.height(10.dp));Text(status,color=Mint,fontSize=11.sp);Text("Camera inventory",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp);lenses.forEach{Text("${it.name} • ID ${it.id} • ${it.focal}",color=Color.White,fontSize=11.sp,modifier=Modifier.padding(3.dp))}
- Text("ALL CAMERA SENSORS (CAMERA2)",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.padding(top=10.dp))
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("CAMERALAB GALLERY",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty()){Text("No saved CameraLab media found. Capture a photo or video to see it here.",color=Muted,fontSize=10.sp)}else{Text("${galleryItems.size} saved items",color=Muted,fontSize=10.sp);galleryItems.forEach{item->Row(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp)};TextButton(onClick={try{val intent=Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,if(item.kind=="PHOTO")"image/*" else "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);ctx.startActivity(intent)}catch(e:Exception){status="No compatible app to open this media"}}){Text("Open")}}}};Text("Gallery shows media saved by CameraLab in its own Pictures and Movies folders. Other gallery files are not scanned.",color=Muted,fontSize=9.sp,modifier=Modifier.padding(bottom=8.dp));Text("ALL CAMERA SENSORS (CAMERA2)",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.padding(top=10.dp))
  Text("${sensorInventory.size} camera entries reported by Android, including queryable physical sensors.",color=Muted,fontSize=10.sp)
  sensorInventory.forEach{sensor->
   Column(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){
