@@ -223,29 +223,33 @@ private fun scanCameraSensors(context:Context):List<SensorInfo>{
 
 private fun scanCameraLenses(context:Context,cameraXIds:Set<String>):List<Lens>{
  val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
- val allIds=linkedSetOf<String>().apply{addAll(manager.cameraIdList);addAll(cameraXIds)}
- return allIds.map{id->
+ // Only CameraX-enumerated IDs can be selected for a live preview. Physical
+ // sensor IDs nested inside a logical camera remain in the diagnostic inventory.
+ val entries=cameraXIds.mapNotNull{id->
   try{
    val c=manager.getCameraCharacteristics(id)
    val facing=c.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
-   val focalLengths=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList()
-   Lens(
-    id,
-    when(facing){
-     CameraSelector.LENS_FACING_FRONT->"Front camera"
-     CameraSelector.LENS_FACING_BACK->rearName(focalLengths)
-     else->"External camera"
-    },
-    facing,
-    focalLengths.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Focal length unavailable"},
-    id in cameraXIds
-   )
-  }catch(_:Exception){
-   Lens(id,"Camera ID",CameraSelector.LENS_FACING_BACK,"Metadata unavailable",id in cameraXIds)
+   val focalLengths=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
+   val representativeFocal=focalLengths.minOrNull()?:0f
+   Triple(id,facing,representativeFocal)
+  }catch(_:Exception){null}
+ }
+ val rearFocals=entries.filter{it.second==CameraSelector.LENS_FACING_BACK&&it.third>0f}
+  .map{it.third}.distinct().sorted()
+ val shortestRear=rearFocals.firstOrNull()?:0f
+ return entries.map{(id,facing,focal)->
+  val focalText=if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable"
+  val name=when(facing){
+   CameraSelector.LENS_FACING_FRONT->"Front"
+   CameraSelector.LENS_FACING_BACK->{
+    val relative=if(shortestRear>0f&&focal>0f)focal/shortestRear else 1f
+    if(focal<=0f)"Rear camera" else "Rear %.1f×".format(Locale.US,relative)
+   }
+   else->"External"
   }
- }.sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}))
+  Lens(id,name,facing,focalText,true)
+ }.sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_BACK},{it.focal.toFloatOrNull()?:Float.MAX_VALUE},{it.facing==CameraSelector.LENS_FACING_FRONT},{it.id}))
 }
-
 class MainActivity:ComponentActivity(){
  private var allowed by mutableStateOf(false)
  private val ask=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){ allowed=it[Manifest.permission.CAMERA]==true }
@@ -467,7 +471,7 @@ private fun GalleryThumbnail(item:GalleryItem){
      val active=chosen==lens.id
      Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if(active)Color(0xFF123B36)else Card.copy(alpha=.85f)).border(1.dp,if(active)Mint.copy(alpha=.7f)else Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{if(!recOn&&!recordStarting){chosen=lens.id;status="Selected ${lens.name} • ID ${lens.id}"}}.padding(horizontal=11.dp,vertical=8.dp)){
       Text(lens.name,color=if(active)Mint else Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,maxLines=1)
-      Text("ID ${lens.id}",color=Muted,fontSize=8.sp,maxLines=1)
+      Text(lens.focal,color=Muted,fontSize=8.sp,maxLines=1)
      }
     }
     item{Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Card.copy(alpha=.72f)).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{cameraPanel="CONTROLS"}.padding(horizontal=12.dp,vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("ALL",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("${lenses.size}",color=Muted,fontSize=8.sp)}}
