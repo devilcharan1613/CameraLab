@@ -8,7 +8,7 @@ import org.junit.Test
 class CameraStreamSizeSelectorTest {
     @Test
     fun previewPrefersLargestAdvertisedSizeWithinFullHd() {
-        val selected = CameraStreamSizeSelector.choosePreviewCameraStreamSize(
+        val selected = CameraStreamSizeSelector.choosePreviewSize(
             listOf(
                 CameraStreamSize(640, 480),
                 CameraStreamSize(1280, 720),
@@ -22,7 +22,7 @@ class CameraStreamSizeSelectorTest {
 
     @Test
     fun previewFallsBackToSizeClosestTo720pWhenAllSizesExceedFullHd() {
-        val selected = CameraStreamSizeSelector.choosePreviewCameraStreamSize(
+        val selected = CameraStreamSizeSelector.choosePreviewSize(
             listOf(CameraStreamSize(2048, 1536), CameraStreamSize(1600, 1200), CameraStreamSize(2560, 1440))
         )
 
@@ -32,13 +32,13 @@ class CameraStreamSizeSelectorTest {
     @Test
     fun previewRejectsAnEmptyAdvertisedSizeList() {
         assertThrows(IllegalArgumentException::class.java) {
-            CameraStreamSizeSelector.choosePreviewCameraStreamSize(emptyList())
+            CameraStreamSizeSelector.choosePreviewSize(emptyList())
         }
     }
 
     @Test
     fun jpegPrefersLargestSizeAtOrBelowTwelveMegapixels() {
-        val selected = CameraStreamSizeSelector.chooseJpegCameraStreamSize(
+        val selected = CameraStreamSizeSelector.chooseJpegSize(
             listOf(CameraStreamSize(1920, 1080), CameraStreamSize(3000, 2000), CameraStreamSize(4000, 3000), CameraStreamSize(4032, 3024))
         )
 
@@ -47,7 +47,7 @@ class CameraStreamSizeSelectorTest {
 
     @Test
     fun jpegFallsBackToSmallestSizeWhenAllSizesExceedLimit() {
-        val selected = CameraStreamSizeSelector.chooseJpegCameraStreamSize(
+        val selected = CameraStreamSizeSelector.chooseJpegSize(
             listOf(CameraStreamSize(6000, 4000), CameraStreamSize(5000, 4000))
         )
 
@@ -56,6 +56,6 @@ class CameraStreamSizeSelectorTest {
 
     @Test
     fun jpegReturnsNullWhenNoJpegSizesAreAdvertised() {
-        assertNull(CameraStreamSizeSelector.chooseJpegCameraStreamSize(emptyList()))
+        assertNull(CameraStreamSizeSelector.chooseJpegSize(emptyList()))
     }
 }
