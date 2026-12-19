@@ -166,12 +166,12 @@ class MainActivity:ComponentActivity(){
  Spacer(Modifier.height(12.dp))
  Row(verticalAlignment=Alignment.CenterVertically){Text("PRO CONTROLS",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.weight(1f));Text(if(manualEnabled)"MANUAL" else "AUTO",color=Muted,fontSize=10.sp);Switch(checked=manualEnabled,onCheckedChange={manualEnabled=it})}
  if(manualEnabled){
-  Text("ISO \${iso.toInt()}",color=Color.White,fontSize=11.sp)
+  Text("ISO ${iso.toInt()}",color=Color.White,fontSize=11.sp)
   Slider(value=iso,onValueChange={iso=it},valueRange=50f..3200f,steps=62)
   val shutterDenom=(1f/shutterSeconds).toInt().coerceAtLeast(2)
-  Text("Shutter 1/\$shutterDenom sec",color=Color.White,fontSize=11.sp)
+  Text("Shutter 1/$shutterDenom sec",color=Color.White,fontSize=11.sp)
   Slider(value=shutterSeconds,onValueChange={shutterSeconds=it},valueRange=0.000125f..0.5f)
-  Text("Focus \${"%.2f".format(focusDiopters)} D",color=Color.White,fontSize=11.sp)
+  Text("Focus ${"%.2f".format(focusDiopters)} D",color=Color.White,fontSize=11.sp)
   Slider(value=focusDiopters,onValueChange={focusDiopters=it},valueRange=0f..10f)
  }else{Text("Auto ISO • Auto shutter • Continuous autofocus",color=Muted,fontSize=10.sp)}
  Text("WHITE BALANCE",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
