@@ -24,6 +24,7 @@ import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.*
 import androidx.camera.view.PreviewView
+import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -247,16 +248,34 @@ class MainActivity:ComponentActivity(){
 
 @Composable private fun CameraScreen(allowed:Boolean,ask:()->Unit){
  val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current; val analysisExecutor=remember{java.util.concurrent.Executors.newSingleThreadExecutor()}; DisposableEffect(Unit){onDispose{analysisExecutor.shutdown()}}
- var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}
+ var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}; var slowMotionTextureView by remember{mutableStateOf<TextureView?>(null)}
  var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var sensorInventory by remember{mutableStateOf<List<SensorInfo>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
  var previewHealth by remember{mutableStateOf("Waiting for preview frames")}; var lastFrameAt by remember{mutableLongStateOf(0L)}; var analysisEnabled by remember{mutableStateOf(true)}; var recoveryToken by remember{mutableIntStateOf(0)}; var recoveryAttempts by remember{mutableIntStateOf(0)}; var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var cameraPanel by remember{mutableStateOf<String?>(null)}; var mode by remember{mutableStateOf("PHOTO")}; var photoResolution by remember{mutableStateOf("12 MP")}; var photoAspect by remember{mutableStateOf("4:3")}; var photoTimer by remember{mutableIntStateOf(0)}; var timerCountdown by remember{mutableIntStateOf(0)}; var captureInProgress by remember{mutableStateOf(false)}; var rawCaptureInProgress by remember{mutableStateOf(false)}; val scope=rememberCoroutineScope(); var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
- var recording by remember{mutableStateOf<Recording?>(null)}; var recordStarting by remember{mutableStateOf(false)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var diagnosticText by remember{mutableStateOf("")}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}; var videoCapabilities by remember{mutableStateOf(VideoCaptureCapabilities(emptyList(),false,false))}; var selectedFpsRange by remember{mutableStateOf<Range<Int>?>(null)}; var videoEisEnabled by remember{mutableStateOf(false)}; var videoOisEnabled by remember{mutableStateOf(false)}
- LaunchedEffect(chosen){try{videoCapabilities=scanVideoCaptureCapabilities(ctx,chosen);selectedFpsRange=null;videoEisEnabled=false;videoOisEnabled=false}catch(e:Exception){videoCapabilities=VideoCaptureCapabilities(emptyList(),false,false);selectedFpsRange=null;videoEisEnabled=false;videoOisEnabled=false;status="Video capabilities unavailable: ${e.message}"}}
+ var recording by remember{mutableStateOf<Recording?>(null)}; var recordStarting by remember{mutableStateOf(false)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var diagnosticText by remember{mutableStateOf("")}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}; var videoCapabilities by remember{mutableStateOf(VideoCaptureCapabilities(emptyList(),false,false))}; var selectedFpsRange by remember{mutableStateOf<Range<Int>?>(null)}; var videoEisEnabled by remember{mutableStateOf(false)}; var videoOisEnabled by remember{mutableStateOf(false)}; var highSpeedProfiles by remember{mutableStateOf<List<HighSpeedProfile>>(emptyList())}; var selectedHighSpeedProfile by remember{mutableStateOf<HighSpeedProfile?>(null)}; var slowMotionRecorder by remember{mutableStateOf<HighSpeedVideoRecorder?>(null)}
+ LaunchedEffect(chosen){
+  try{
+   videoCapabilities=scanVideoCaptureCapabilities(ctx,chosen)
+   selectedFpsRange=null
+   videoEisEnabled=false
+   videoOisEnabled=false
+   highSpeedProfiles=HighSpeedVideo.profiles(ctx,chosen)
+   selectedHighSpeedProfile=highSpeedProfiles.firstOrNull()
+  }catch(e:Exception){
+   videoCapabilities=VideoCaptureCapabilities(emptyList(),false,false)
+   selectedFpsRange=null
+   videoEisEnabled=false
+   videoOisEnabled=false
+   highSpeedProfiles=emptyList()
+   selectedHighSpeedProfile=null
+   status="Video capabilities unavailable: ${e.message}"
+  }
+ }
  LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;val cameraXIds=p.availableCameraInfos.mapNotNull{ci->try{Camera2CameraInfo.from(ci).cameraId}catch(_:Exception){null}}.toSet();lenses=scanCameraLenses(ctx,cameraXIds);chosen=chosen?.takeIf{id->lenses.any{it.id==id&&it.cameraXAvailable}}?:lenses.firstOrNull{it.cameraXAvailable}?.id;status="Ready • ${lenses.size} Android camera IDs • ${lenses.count{it.cameraXAvailable}} CameraX selectable"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
- LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress){
+ LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress,mode){
  val p=provider?:return@LaunchedEffect
  if(rawCaptureInProgress){p.unbindAll();camera=null;photo=null;video=null;status="Camera2 RAW capture in progress";return@LaunchedEffect}
+ if(mode=="SLOW_MO"){p.unbindAll();camera=null;photo=null;video=null;status="Slow-motion Camera2 mode ready";return@LaunchedEffect}
  val id=chosen?:return@LaunchedEffect
  val surface=previewView
  if(!allowed||surface==null)return@LaunchedEffect
@@ -294,6 +313,17 @@ class MainActivity:ComponentActivity(){
  if(!opened)status="Camera ID $id could not start after 2 attempts. Tap Recover camera or try another camera ID."
 }
  LaunchedEffect(camera){if(camera!=null){while(true){delay(1500);val now=android.os.SystemClock.elapsedRealtime();if(lastFrameAt==0L||now-lastFrameAt>2500L)previewHealth="No preview frames received";}}}
+  LaunchedEffect(recOn,mode){
+   if(recOn&&mode=="SLOW_MO"){
+    val startedAt=android.os.SystemClock.elapsedRealtime()
+    while(true){recordedMillis=android.os.SystemClock.elapsedRealtime()-startedAt;delay(250)}
+   }
+  }
+  DisposableEffect(mode){
+   onDispose{
+    if(mode=="SLOW_MO")slowMotionRecorder?.stop()
+   }
+  }
  LaunchedEffect(zoom,ev,manualEnabled,iso,shutterSeconds,focusDiopters,whiteBalance,selectedFpsRange,videoCapabilities,videoEisEnabled,videoOisEnabled,camera){
  val cam=camera?:return@LaunchedEffect
  cam.cameraControl.setZoomRatio(zoom.coerceAtLeast(1f))
@@ -320,20 +350,76 @@ class MainActivity:ComponentActivity(){
 }
  fun takePhoto(){if(rawCaptureInProgress)return;val c=photo?:return;if(captureInProgress)return;captureInProgress=true;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.jpg";val v=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"image/jpeg");put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/CameraLab")};val out=ImageCapture.OutputFileOptions.Builder(ctx.contentResolver,MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();c.flashMode=flash;c.takePicture(out,ContextCompat.getMainExecutor(ctx),object:ImageCapture.OnImageSavedCallback{override fun onImageSaved(r:ImageCapture.OutputFileResults){captureInProgress=false;galleryItems=loadGallery(ctx);status="Photo saved in Pictures/CameraLab"};override fun onError(e:ImageCaptureException){captureInProgress=false;status="Photo failed: ${e.message}"}})}
  fun record(){if(rawCaptureInProgress)return;if(recOn){recording?.stop();return};if(recordStarting)return;val v=video?:return;recordStarting=true;val name="CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(Date())}.mp4";val cv=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name);put(MediaStore.MediaColumns.MIME_TYPE,"video/mp4");put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/CameraLab")};var pending=v.output.prepareRecording(ctx,MediaStoreOutputOptions.Builder(ctx.contentResolver,MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(cv).build());if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)pending=pending.withAudioEnabled();recording=pending.start(ContextCompat.getMainExecutor(ctx)){e->when(e){is VideoRecordEvent.Start->{recordStarting=false;recOn=true;recPaused=false;recordedMillis=0L;status="Recording video…"};is VideoRecordEvent.Status->{recordedMillis=e.recordingStats.recordedDurationNanos/1_000_000L};is VideoRecordEvent.Pause->{recPaused=true;status="Recording paused"};is VideoRecordEvent.Resume->{recPaused=false;status="Recording resumed"};is VideoRecordEvent.Finalize->{recordStarting=false;recOn=false;recPaused=false;recording=null;galleryItems=loadGallery(ctx);status=if(e.hasError())"Video error ${e.error}" else "Video saved in Movies/CameraLab"}}}}
+  fun slowMotionRecord(){
+   val active=slowMotionRecorder
+   if(active!=null){active.stop();return}
+   if(recordStarting)return
+   val profile=selectedHighSpeedProfile
+   if(profile==null){status="No supported high-speed profile is available for this camera";return}
+   val texture=slowMotionTextureView
+   if(texture==null||!texture.isAvailable){status="Slow-motion preview is still starting. Try again.";return}
+   val id=chosen
+   if(id==null){status="No camera selected";return}
+   provider?.unbindAll()
+   camera=null;photo=null;video=null
+   recordStarting=true
+   val controller=HighSpeedVideoRecorder(
+    ctx,id,texture,profile,
+    onStarted={
+     recordStarting=false
+     recOn=true
+     recPaused=false
+     recordedMillis=0L
+     status="Recording slow motion at ${profile.captureFps} FPS"
+    },
+    onFinished={uri,error->
+     slowMotionRecorder=null
+     recordStarting=false
+     recOn=false
+     recPaused=false
+     galleryItems=loadGallery(ctx)
+     status=if(error==null&&uri!=null)"Slow-motion video saved" else "Slow-motion failed: ${error?: "unknown error"}"
+     recoveryToken++
+    }
+   )
+   slowMotionRecorder=controller
+   controller.start()
+  }
  Box(Modifier.fillMaxSize().background(Color.Black)){
- if(allowed)AndroidView(factory={PreviewView(it).also{v->v.scaleType=PreviewView.ScaleType.FILL_CENTER;previewView=v}},modifier=Modifier.fillMaxSize(),update={previewView=it}) else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Camera permission needed",color=Color.White)}
+  if(allowed&&mode=="SLOW_MO"){
+   AndroidView(factory={TextureView(it).also{v->slowMotionTextureView=v}},modifier=Modifier.fillMaxSize(),update={slowMotionTextureView=it})
+  }else if(allowed){
+   AndroidView(factory={PreviewView(it).also{v->v.scaleType=PreviewView.ScaleType.FILL_CENTER;previewView=v}},modifier=Modifier.fillMaxSize(),update={previewView=it})
+  }else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Camera permission needed",color=Color.White)}
  if(gridOn)Canvas(Modifier.fillMaxSize()){for(i in 1..2){val x=size.width*i/3f;val y=size.height*i/3f;drawLine(Color.White.copy(alpha=.5f),Offset(x,0f),Offset(x,size.height),1.dp.toPx());drawLine(Color.White.copy(alpha=.5f),Offset(0f,y),Offset(size.width,y),1.dp.toPx())}}
  focusPoint?.let{p->Canvas(Modifier.fillMaxSize()){drawCircle(Mint,22.dp.toPx(),p,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))}}
  Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0x99000000)).padding(horizontal=18.dp,vertical=14.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CAMERALAB",color=Color.White,fontSize=17.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(if(recOn)"● RECORDING" else status,color=if(recOn)Color.Red else Muted,fontSize=9.sp,maxLines=1)};Text(if(recOn)String.format(Locale.US,"%02d:%02d",recordedMillis/60000,(recordedMillis/1000)%60) else "LIVE",color=if(recOn)Color.Red else Mint,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(end=12.dp));Text("↻",color=Color.White,fontSize=24.sp,modifier=Modifier.clickable{val target=if(lenses.firstOrNull{it.id==chosen}?.facing==CameraSelector.LENS_FACING_FRONT)CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT;val next=lenses.firstOrNull{it.facing==target&&it.cameraXAvailable};if(next!=null){chosen=next.id;status="Switching camera"}else status="No camera found"})}
  }
  Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xE6000000)).padding(horizontal=16.dp,vertical=14.dp),horizontalAlignment=Alignment.CenterHorizontally){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}
+  if(mode!="SLOW_MO"){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}}
   Spacer(Modifier.height(10.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
    Text("⚡",color=if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=22.sp,modifier=Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
-   Text(if(mode=="PHOTO")"PHOTO" else "VIDEO",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{mode=if(mode=="PHOTO")"VIDEO" else "PHOTO"}.padding(horizontal=14.dp,vertical=8.dp))
-   Button(enabled=if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else !recordStarting,onClick={if(mode=="PHOTO"){if(photoTimer==0)takePhoto()else scope.launch{if(captureInProgress)return@launch;captureInProgress=true;for(t in photoTimer downTo 1){timerCountdown=t;delay(1000)};timerCountdown=0;captureInProgress=false;takePhoto()}}else record()},shape=CircleShape,modifier=Modifier.size(76.dp),colors=ButtonDefaults.buttonColors(containerColor=if(mode=="VIDEO"&&recOn)Color(0xFFB3261E)else Color.White),contentPadding=PaddingValues(0.dp)){Box(Modifier.size(if(mode=="VIDEO"&&recOn)25.dp else 54.dp).clip(if(mode=="VIDEO"&&recOn)RoundedCornerShape(5.dp)else CircleShape).background(if(mode=="VIDEO"&&recOn)Color.White else Color(0xFFE53935)))}
+   Text(when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{
+     if(!recOn&&!recordStarting){
+      mode=when(mode){"PHOTO"->"VIDEO";"VIDEO"->if(highSpeedProfiles.isNotEmpty())"SLOW_MO" else {status="No high-speed recording profile is supported by this camera";"PHOTO"};else->"PHOTO"}
+     }
+    }.padding(horizontal=14.dp,vertical=8.dp))
+   Button(
+    enabled=if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else if(mode=="SLOW_MO")(!recordStarting||slowMotionRecorder!=null)&&highSpeedProfiles.isNotEmpty() else !recordStarting,
+    onClick={
+     when(mode){
+      "PHOTO"->{if(photoTimer==0)takePhoto()else scope.launch{if(captureInProgress)return@launch;captureInProgress=true;for(t in photoTimer downTo 1){timerCountdown=t;delay(1000)};timerCountdown=0;captureInProgress=false;takePhoto()}}
+      "SLOW_MO"->slowMotionRecord()
+      else->record()
+     }
+    },
+    shape=CircleShape,
+    modifier=Modifier.size(76.dp),
+    colors=ButtonDefaults.buttonColors(containerColor=if(mode!="PHOTO"&&recOn)Color(0xFFB3261E)else Color.White),
+    contentPadding=PaddingValues(0.dp)
+   ){Box(Modifier.size(if(mode!="PHOTO"&&recOn)25.dp else 54.dp).clip(if(mode!="PHOTO"&&recOn)RoundedCornerShape(5.dp)else CircleShape).background(if(mode!="PHOTO"&&recOn)Color.White else Color(0xFFE53935)))}
    Text("⋯",color=Color.White,fontSize=25.sp,modifier=Modifier.clickable{cameraPanel="CONTROLS"})
    Text("▣",color=Color.White,fontSize=23.sp,modifier=Modifier.clickable{galleryItems=loadGallery(ctx);cameraPanel="GALLERY"})
   }
@@ -364,6 +450,11 @@ class MainActivity:ComponentActivity(){
      Text("VIDEO",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
      Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("SD" to Quality.SD,"HD" to Quality.HD,"FHD" to Quality.FHD,"UHD" to Quality.UHD).forEach{(label,q)->FilterChip(selected=selectedQuality==q,onClick={if(!recOn)selectedQuality=q},enabled=!recOn,label={Text(label,fontSize=9.sp)})}}
      Text("Frame rate",color=Color.White,fontSize=11.sp);LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){item{FilterChip(selected=selectedFpsRange==null,onClick={selectedFpsRange=null},enabled=!recOn,label={Text("Auto")})};items(videoCapabilities.fpsRanges){range->FilterChip(selected=selectedFpsRange==range,onClick={selectedFpsRange=range},enabled=!recOn,label={Text("${range.lower}–${range.upper}")})}}
+     Spacer(Modifier.height(8.dp))
+     Text("SLOW-MOTION PROFILES",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
+     if(highSpeedProfiles.isEmpty())Text("No constrained high-speed modes are reported by this camera.",color=Muted,fontSize=10.sp)
+     LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){items(highSpeedProfiles){profile->FilterChip(selected=selectedHighSpeedProfile==profile,onClick={if(!recOn&&!recordStarting)selectedHighSpeedProfile=profile},enabled=!recOn&&!recordStarting,label={Text(profile.label,fontSize=9.sp)})}}
+     Text("Slow motion records without audio. Only Camera2-advertised size/FPS combinations are selectable.",color=Muted,fontSize=9.sp,lineHeight=13.sp)
      Row(verticalAlignment=Alignment.CenterVertically){Text("Electronic stabilization",color=Color.White,modifier=Modifier.weight(1f),fontSize=11.sp);Switch(checked=videoEisEnabled,onCheckedChange={videoEisEnabled=it},enabled=videoCapabilities.electronicStabilization&&!recOn)}
      Row(verticalAlignment=Alignment.CenterVertically){Text("Optical stabilization",color=Color.White,modifier=Modifier.weight(1f),fontSize=11.sp);Switch(checked=videoOisEnabled,onCheckedChange={videoOisEnabled=it},enabled=videoCapabilities.opticalStabilization&&!recOn)}
      Divider(color=Card)
