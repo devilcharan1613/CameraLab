@@ -50,6 +50,9 @@ internal class PhysicalLensPreviewController(
     @Volatile private var imageReader: ImageReader? = null
     @Volatile private var photoCallback: ((Uri?) -> Unit)? = null
     @Volatile private var stillCaptureAvailable = false
+    @Volatile private var physicalAfMode = CaptureRequest.CONTROL_AF_MODE_OFF
+    @Volatile private var physicalAeMode = CaptureRequest.CONTROL_AE_MODE_ON
+    @Volatile private var photoTimeout: Runnable? = null
 
     fun start() {
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -72,6 +75,20 @@ internal class PhysicalLensPreviewController(
             val characteristics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 cameraManager.getCameraCharacteristics(physicalCameraId)
             else cameraManager.getCameraCharacteristics(logicalCameraId)
+            val afModes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES).orEmpty()
+            physicalAfMode = when {
+                afModes.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) ->
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                afModes.contains(CaptureRequest.CONTROL_AF_MODE_AUTO) ->
+                    CaptureRequest.CONTROL_AF_MODE_AUTO
+                else -> CaptureRequest.CONTROL_AF_MODE_OFF
+            }
+            val aeModes = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES).orEmpty()
+            physicalAeMode = if (aeModes.contains(CaptureRequest.CONTROL_AE_MODE_ON)) {
+                CaptureRequest.CONTROL_AE_MODE_ON
+            } else {
+                CaptureRequest.CONTROL_AE_MODE_OFF
+            }
             val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val previewSizes = streamMap?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
                 .map { CameraStreamSize(it.width, it.height) }
@@ -202,8 +219,8 @@ internal class PhysicalLensPreviewController(
                             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                                 addTarget(surface)
                                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                                set(CaptureRequest.CONTROL_AF_MODE, physicalAfMode)
+                                set(CaptureRequest.CONTROL_AE_MODE, physicalAeMode)
                             }.build()
                             session.setRepeatingRequest(request, null, callbackHandler)
                             onStatus(
@@ -246,11 +263,17 @@ internal class PhysicalLensPreviewController(
         if (stopped || !stillCaptureAvailable || photoCallback != null) return false
         return try {
             photoCallback = onComplete
+            photoTimeout = Runnable {
+                if (photoCallback != null) {
+                    completePhoto(null)
+                    onStatus("Physical lens photo capture timed out")
+                }
+            }.also { callbackHandler.postDelayed(it, 15_000L) }
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(reader.surface)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                set(CaptureRequest.CONTROL_AF_MODE, physicalAfMode)
+                set(CaptureRequest.CONTROL_AE_MODE, physicalAeMode)
             }.build()
             session.capture(request, object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureFailed(
@@ -264,13 +287,15 @@ internal class PhysicalLensPreviewController(
             }, callbackHandler)
             true
         } catch (error: Exception) {
-            photoCallback = null
+            completePhoto(null)
             onStatus("Physical lens capture failed: ${error.message}")
             false
         }
     }
 
     private fun completePhoto(uri: Uri?) {
+        photoTimeout?.let(callbackHandler::removeCallbacks)
+        photoTimeout = null
         val callback = photoCallback
         photoCallback = null
         callback?.invoke(uri)
