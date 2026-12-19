@@ -223,67 +223,76 @@ private fun scanCameraSensors(context:Context):List<SensorInfo>{
 
 private fun scanCameraLenses(context:Context,cameraXIds:Set<String>):List<Lens>{
  val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
- val deviceRear=mutableListOf<Triple<String,Int,Float>>()
- val deviceFront=mutableListOf<Triple<String,Int,Float>>()
- val deviceExternal=mutableListOf<Triple<String,Int,Float>>()
- val physicalRear=mutableListOf<Triple<String,String,Float>>()
- val physicalFront=mutableListOf<Triple<String,String,Float>>()
- cameraXIds.forEach{id->
+ val standaloneIds=manager.cameraIdList.toSet()
+ val result=mutableListOf<Lens>()
+ val physicalOwners=linkedMapOf<String,String>()
+ // Scan every Camera2 device, not only the subset exposed by CameraX.
+ // CameraX availability controls whether a logical device can be selected in the normal preview.
+ manager.cameraIdList.forEach{id->
   try{
-   val characteristics=manager.getCameraCharacteristics(id)
-   val facing=characteristics.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
-   val focal=characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
+   val c=manager.getCameraCharacteristics(id)
+   val facing=c.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
+   val focal=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
    val focalText=if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable"
-   val deviceEntry=Triple(id,facing,focal)
-   when(facing){CameraSelector.LENS_FACING_FRONT->deviceFront.add(deviceEntry);CameraSelector.LENS_FACING_BACK->deviceRear.add(deviceEntry);else->deviceExternal.add(deviceEntry)}
+   val name=when(facing){
+    CameraSelector.LENS_FACING_BACK->"Rear camera"
+    CameraSelector.LENS_FACING_FRONT->"Front camera"
+    else->"External camera"
+   }
+   result.add(Lens(id,name,facing,focalText,id in cameraXIds))
    if(Build.VERSION.SDK_INT>=28){
-    characteristics.physicalCameraIds.forEach{physicalId->
-     try{
-      val physical=if(Build.VERSION.SDK_INT>=29)manager.getCameraCharacteristics(physicalId) else null
-      val physicalFacing=physical?.get(CameraCharacteristics.LENS_FACING)?:facing
-      val physicalFocal=physical?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
-      val streamMap=physical?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?:characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-      val canPreview=!streamMap?.getOutputSizes(android.graphics.SurfaceTexture::class.java).isNullOrEmpty()
-      if(canPreview){
-       val entry=Triple(id,physicalId,physicalFocal)
-       if(physicalFacing==CameraSelector.LENS_FACING_FRONT)physicalFront.add(entry)
-       else if(physicalFacing==CameraSelector.LENS_FACING_BACK)physicalRear.add(entry)
-      }
-     }catch(_:Exception){}
-    }
+    c.physicalCameraIds.forEach{physicalId->physicalOwners.putIfAbsent(physicalId,id)}
    }
   }catch(_:Exception){}
  }
- val deviceLenses=mutableListOf<Lens>()
- deviceRear.sortedBy{it.third}.forEachIndexed{index,entry->
-  val (id,facing,focal)=entry
-  val name=if(deviceRear.size==1)"Rear camera" else "Rear camera ${index+1}"
-  deviceLenses.add(Lens(id,name,facing,if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true))
+ // Add every reported physical sensor to the inventory. A physical sensor is
+ // selectable only when its parent is a CameraX device and Android reports
+ // logical multi-camera support plus a usable preview output configuration.
+ physicalOwners.forEach{(physicalId,parentId)->
+  try{
+   val parent=manager.getCameraCharacteristics(parentId)
+   val caps=parent.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+   val physical=if(Build.VERSION.SDK_INT>=29)manager.getCameraCharacteristics(physicalId) else parent
+   val facing=physical.get(CameraCharacteristics.LENS_FACING)
+    ?:parent.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
+   val focal=physical.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?:0f
+   val streamMap=physical.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+    ?:parent.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+   val hasPreview=try{!streamMap?.getOutputSizes(android.graphics.SurfaceTexture::class.java).isNullOrEmpty()}catch(_:Exception){false}
+   val supported=Build.VERSION.SDK_INT>=28 &&
+    caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) &&
+    parentId in cameraXIds && hasPreview
+   val focalText=if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable"
+   result.add(Lens(parentId,"Physical lens",facing,focalText,supported,physicalId))
+  }catch(_:Exception){
+   result.add(Lens(parentId,"Physical sensor",CameraSelector.LENS_FACING_BACK,
+    "Metadata unavailable",false,physicalId))
+  }
  }
- deviceFront.sortedBy{it.third}.forEachIndexed{index,entry->
-  val (id,facing,focal)=entry
-  val name=if(deviceFront.size==1)"Front" else "Front camera ${index+1}"
-  deviceLenses.add(Lens(id,name,facing,if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true))
+ // Give lenses useful labels based on focal-length ordering, while retaining
+ // all camera IDs and physical sensors even when metadata is incomplete.
+ val rear=result.filter{it.facing==CameraSelector.LENS_FACING_BACK}
+ val front=result.filter{it.facing==CameraSelector.LENS_FACING_FRONT}
+ fun classify(items:List<Lens>,lens:Lens):String{
+  val values=items.mapNotNull{it.focal.removeSuffix(" mm").toFloatOrNull()}.filter{it>0f}.sorted()
+  val focal=lens.focal.removeSuffix(" mm").toFloatOrNull()?:return if(lens.physicalCameraId!=null)"Rear physical lens" else "Rear camera"
+  if(values.size<2)return if(lens.physicalCameraId!=null)"Rear lens" else "Rear camera"
+  val min=values.first();val max=values.last()
+  return when{
+   focal<=min*1.12f && max/min>=1.5f->"Ultra-wide"
+   focal>=max*.88f && max/min>=1.5f->"Telephoto"
+   else->"Main / wide"
+  }
  }
- deviceExternal.forEachIndexed{index,entry->
-  val (id,facing,focal)=entry
-  deviceLenses.add(Lens(id,"External camera ${index+1}",facing,if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true))
- }
- val physicalEntries=mutableListOf<Lens>()
- physicalRear.sortedBy{it.third}.forEachIndexed{index,entry->
-  val (parentId,physicalId,focal)=entry
-  physicalEntries.add(Lens(parentId,"Rear lens ${index+1}",CameraSelector.LENS_FACING_BACK,
-   if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true,physicalId))
- }
- physicalFront.sortedBy{it.third}.forEachIndexed{index,entry->
-  val (parentId,physicalId,focal)=entry
-  physicalEntries.add(Lens(parentId,if(physicalFront.size==1)"Front lens" else "Front lens ${index+1}",
-   CameraSelector.LENS_FACING_FRONT,
-   if(focal>0f)"%.1f mm".format(Locale.US,focal) else "Focal length unavailable",true,physicalId))
- }
- return (deviceLenses+physicalEntries).distinctBy{it.key}
-  .sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_BACK},{it.physicalCameraId==null},{it.name},{it.id}))
+ return result.map{lens->
+  val group=if(lens.facing==CameraSelector.LENS_FACING_FRONT)front else rear
+  val label=if(lens.facing==CameraSelector.LENS_FACING_BACK)classify(group,lens)
+   else if(lens.facing==CameraSelector.LENS_FACING_FRONT)"Front selfie" else "External"
+  lens.copy(name=if(lens.physicalCameraId!=null)label else if(group.size>1)"$label camera" else label)
+ }.distinctBy{it.key}
+  .sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_BACK},{it.physicalCameraId==null},{it.focal},{it.id}))
 }
+
 class MainActivity:ComponentActivity(){
  private var allowed by mutableStateOf(false)
  private val ask=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){ allowed=it[Manifest.permission.CAMERA]==true }
