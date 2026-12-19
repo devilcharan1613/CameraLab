@@ -379,6 +379,7 @@ class MainActivity:ComponentActivity(){
      recOn=false
      recPaused=false
      galleryItems=loadGallery(ctx)
+     mode="VIDEO"
      status=if(error==null&&uri!=null)"Slow-motion video saved" else "Slow-motion failed: ${error?: "unknown error"}"
      recoveryToken++
     }
@@ -410,7 +411,7 @@ class MainActivity:ComponentActivity(){
   if(mode!="SLOW_MO"){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}}
   Spacer(Modifier.height(10.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-   Text(if(mode=="SLOW_MO")"120+" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")12.sp else 22.sp,modifier=if(mode=="SLOW_MO")Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
+   Text(if(mode=="SLOW_MO")"${selectedHighSpeedProfile?.captureFps ?: "SLOW"} FPS" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")10.sp else 22.sp,modifier=if(mode=="SLOW_MO")Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
    Text(when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{
      if(!recOn&&!recordStarting){
       mode=when(mode){"PHOTO"->"VIDEO";"VIDEO"->if(highSpeedProfiles.isNotEmpty())"SLOW_MO" else {status="No high-speed recording profile is supported by this camera";"PHOTO"};else->"PHOTO"}
