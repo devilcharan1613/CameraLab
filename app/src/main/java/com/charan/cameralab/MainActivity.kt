@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import android.database.Cursor
 
 private val Bg=Color(0xFF050D17); private val Card=Color(0xFF101F2E); private val Mint=Color(0xFF48E0C1); private val Muted=Color(0xFF9BB0C1)
@@ -139,12 +140,41 @@ class MainActivity:ComponentActivity(){
  val ctx=androidx.compose.ui.platform.LocalContext.current; val owner=LocalLifecycleOwner.current
  var provider by remember{mutableStateOf<ProcessCameraProvider?>(null)}; var previewView by remember{mutableStateOf<PreviewView?>(null)}
  var lenses by remember{mutableStateOf<List<Lens>>(emptyList())}; var sensorInventory by remember{mutableStateOf<List<SensorInfo>>(emptyList())}; var chosen by remember{mutableStateOf<String?>(null)}
- var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
+ var recoveryToken by remember{mutableIntStateOf(0)}; var recoveryAttempts by remember{mutableIntStateOf(0)}; var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var mode by remember{mutableStateOf("PHOTO")}; var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
  var recording by remember{mutableStateOf<Recording?>(null)}; var recordStarting by remember{mutableStateOf(false)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var diagnosticText by remember{mutableStateOf("")}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}
  LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;lenses=p.availableCameraInfos.map{ci->val c=Camera2CameraInfo.from(ci);val face=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK;val fl=c.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList()?:emptyList();Lens(c.cameraId,if(face==CameraSelector.LENS_FACING_FRONT)"Front selfie" else rearName(fl),face,fl.joinToString{ "%.1fmm".format(it) }.ifEmpty{"Unknown"})}.sortedWith(compareBy({it.facing!=CameraSelector.LENS_FACING_FRONT},{it.name},{it.id}));chosen=chosen?:lenses.firstOrNull()?.id;status="Ready • ${lenses.size} camera IDs"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
- LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality){val p=provider?:return@LaunchedEffect;val id=chosen?:return@LaunchedEffect;if(!allowed||previewView==null)return@LaunchedEffect
- try{val selector=CameraSelector.Builder().addCameraFilter{list->list.filter{Camera2CameraInfo.from(it).cameraId==id}}.build();val pv=Preview.Builder().build();val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build();val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(selectedQuality,FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build();val vc=VideoCapture.withOutput(rec);p.unbindAll();pv.setSurfaceProvider(previewView!!.surfaceProvider);camera=p.bindToLifecycle(owner,selector,pv,cap,vc);photo=cap;video=vc;camera?.cameraControl?.setZoomRatio(zoom);status="Camera ID $id active"}catch(e:Exception){status="Cannot open ID $id: ${e.message}"}}
+ LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,recoveryToken){
+ val p=provider?:return@LaunchedEffect
+ val id=chosen?:return@LaunchedEffect
+ val surface=previewView
+ if(!allowed||surface==null)return@LaunchedEffect
+ camera=null;photo=null;video=null
+ var opened=false
+ repeat(2){attempt->
+  if(!opened){
+   try{
+    if(attempt>0)delay(700)
+    p.unbindAll()
+    val selector=CameraSelector.Builder().addCameraFilter{list->list.filter{Camera2CameraInfo.from(it).cameraId==id}}.build()
+    val pv=Preview.Builder().build()
+    val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+    val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(selectedQuality,FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
+    val vc=VideoCapture.withOutput(rec)
+    pv.setSurfaceProvider(surface.surfaceProvider)
+    camera=p.bindToLifecycle(owner,selector,pv,cap,vc)
+    photo=cap;video=vc
+    camera?.cameraControl?.setZoomRatio(zoom)
+    opened=true;recoveryAttempts=0;status="Camera ID $id active"
+   }catch(e:Exception){
+    p.unbindAll();camera=null;photo=null;video=null
+    recoveryAttempts=attempt+1
+    status="Camera open attempt ${attempt+1}/2 failed: ${e.message}"
+   }
+  }
+ }
+ if(!opened)status="Camera ID $id could not start after 2 attempts. Tap Recover camera or try another camera ID."
+}
  LaunchedEffect(zoom,ev,manualEnabled,iso,shutterSeconds,focusDiopters,whiteBalance,camera){
  val cam=camera?:return@LaunchedEffect
  cam.cameraControl.setZoomRatio(zoom.coerceAtLeast(1f))
@@ -201,7 +231,7 @@ class MainActivity:ComponentActivity(){
  Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,"Day" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,"Cloud" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,"Tungsten" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT).forEach{(label,value)->FilterChip(selected=whiteBalance==value,onClick={whiteBalance=value},label={Text(label,fontSize=9.sp)})}}
  Spacer(Modifier.height(8.dp));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){Button(onClick={if(mode=="PHOTO")takePhoto()else record()},shape=CircleShape,modifier=Modifier.size(82.dp),colors=ButtonDefaults.buttonColors(containerColor=if(recOn)Color(0xFFB3261E)else Mint),contentPadding=PaddingValues(0.dp)){Text(if(mode=="VIDEO"&&recOn)"■" else if(mode=="VIDEO")"●" else "●",fontSize=30.sp,color=Color.White)}}
  Text(if(mode=="PHOTO")"Tap to capture photo" else if(recordStarting)"Starting recording…" else if(recOn)"Tap to stop recording" else "Tap to start video recording",color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally),fontSize=11.sp);if(mode=="VIDEO"&&recOn){Text(String.format(Locale.US,"%02d:%02d",recordedMillis/60000,(recordedMillis/1000)%60),color=Color.White,fontSize=13.sp,fontWeight=FontWeight.Bold,modifier=Modifier.align(Alignment.CenterHorizontally));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){OutlinedButton(onClick={if(recPaused)recording?.resume()else recording?.pause()}){Text(if(recPaused)"Resume" else "Pause")};Spacer(Modifier.width(10.dp));OutlinedButton(onClick={recording?.stop()}){Text("Stop")}}}
- Spacer(Modifier.height(10.dp));Text(status,color=Mint,fontSize=11.sp);Text("Camera inventory",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp);lenses.forEach{Text("${it.name} • ID ${it.id} • ${it.focal}",color=Color.White,fontSize=11.sp,modifier=Modifier.padding(3.dp))}
+ Spacer(Modifier.height(10.dp));Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(status,color=Mint,fontSize=11.sp,modifier=Modifier.weight(1f));TextButton(enabled=!recOn&&!recordStarting,onClick={recoveryToken++;status="Releasing camera and retrying…";focusPoint=null}){Text("Recover camera")}};Text("Camera inventory",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp);lenses.forEach{Text("${it.name} • ID ${it.id} • ${it.focal}",color=Color.White,fontSize=11.sp,modifier=Modifier.padding(3.dp))}
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("CAMERALAB GALLERY",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.weight(1f));TextButton(onClick={galleryItems=loadGallery(ctx)}){Text("Refresh")}};if(galleryItems.isEmpty()){Text("No saved CameraLab media found. Capture a photo or video to see it here.",color=Muted,fontSize=10.sp)}else{Text("${galleryItems.size} saved items",color=Muted,fontSize=10.sp);galleryItems.forEach{item->Row(Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("${item.kind} • ${item.name}",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold);Text("${item.size/1024} KB • ${SimpleDateFormat("dd MMM yyyy HH:mm",Locale.US).format(Date(item.date*1000))}",color=Muted,fontSize=9.sp)};TextButton(onClick={try{val intent=Intent(Intent.ACTION_VIEW).setDataAndType(item.uri,if(item.kind=="PHOTO")"image/*" else "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);ctx.startActivity(intent)}catch(e:Exception){status="No compatible app to open this media"}}){Text("Open")}}}};Text("Gallery shows media saved by CameraLab in its own Pictures and Movies folders. Other gallery files are not scanned.",color=Muted,fontSize=9.sp,modifier=Modifier.padding(bottom=8.dp));Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("CAMERA DIAGNOSTICS",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.weight(1f));TextButton(onClick={diagnosticText=diagnoseCamera(ctx,chosen)}){Text("Run test")}};if(diagnosticText.isNotEmpty()){Text(diagnosticText,color=Color.White,fontSize=10.sp,lineHeight=15.sp,modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp))};Text("ALL CAMERA SENSORS (CAMERA2)",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.padding(top=10.dp))
  Text("${sensorInventory.size} camera entries reported by Android, including queryable physical sensors.",color=Muted,fontSize=10.sp)
  sensorInventory.forEach{sensor->
@@ -213,6 +243,6 @@ class MainActivity:ComponentActivity(){
   }
  }
  if(!allowed)Button(onClick=ask){Text("Grant permissions")}
- Text("Tap the preview to focus and meter exposure. Use the ↻ button to switch front/rear cameras. Lens labels are estimates from Android metadata. Macro or ultra-wide may be hidden inside a logical camera and not separately selectable. Manual controls depend on Camera2 hardware and firmware support. RAW/DNG is not yet implemented.",color=Muted,fontSize=10.sp,lineHeight=15.sp)
+ Text("Tap the preview to focus and meter exposure. Use the ↻ button to switch front/rear cameras. Lens labels are estimates from Android metadata. Macro or ultra-wide may be hidden inside a logical camera and not separately selectable. Manual controls depend on Camera2 hardware and firmware support. Recover camera releases and rebinds the active CameraX use cases, with one automatic retry after a failed open. It cannot repair an Android camera-driver or firmware fault. RAW/DNG is not yet implemented.",color=Muted,fontSize=10.sp,lineHeight=15.sp)
  }}
 private fun rearName(f:List<Float>):String{if(f.isEmpty())return "Rear camera";val lo=f.minOrNull()?:return "Rear camera";val hi=f.maxOrNull()?:lo;return when{hi/lo>=1.7f&&lo<=3f->"Rear multi-focal";lo<=2f->"Ultra-wide (possible)";hi>=6f->"Telephoto (possible)";else->"Rear main"}}
