@@ -534,11 +534,12 @@ private fun GalleryThumbnail(item:GalleryItem){
   Spacer(Modifier.height(10.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
    Text(if(selectedPhysicalCameraId!=null)"DIRECT" else if(mode=="SLOW_MO")"${selectedHighSpeedProfile?.captureFps ?: "SLOW"} FPS" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")10.sp else 22.sp,modifier=if(mode=="SLOW_MO"||selectedPhysicalCameraId!=null)Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
-   Text(if(selectedPhysicalCameraId!=null)"PHOTO ONLY" else when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{
-     if(selectedPhysicalCameraId==null&&!recOn&&!recordStarting){
-      mode=when(mode){"PHOTO"->"VIDEO";"VIDEO"->if(highSpeedProfiles.isNotEmpty())"SLOW_MO" else {status="No high-speed recording profile is supported by this camera";"PHOTO"};else->"PHOTO"}
-     }
-    }.padding(horizontal=14.dp,vertical=8.dp))
+   Text(if(selectedPhysicalCameraId!=null)"PHOTO ONLY" else when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card)
+     .then(if(selectedPhysicalCameraId==null)Modifier.clickable{
+      if(!recOn&&!recordStarting){
+       mode=when(mode){"PHOTO"->"VIDEO";"VIDEO"->if(highSpeedProfiles.isNotEmpty())"SLOW_MO" else {status="No high-speed recording profile is supported by this camera";"PHOTO"};else->"PHOTO"}
+      }
+     }else Modifier).padding(horizontal=14.dp,vertical=8.dp))
    Button(
     enabled=if(selectedPhysicalCameraId!=null)mode=="PHOTO"&&!captureInProgress else if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else if(mode=="SLOW_MO")!recordStarting&&highSpeedProfiles.isNotEmpty() else !recordStarting,
     onClick={
