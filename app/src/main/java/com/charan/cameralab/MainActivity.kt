@@ -582,7 +582,7 @@ private fun GalleryThumbnail(item:GalleryItem){
        }
        Spacer(Modifier.height(5.dp))
        Text(if(l.physicalCameraId!=null)"Physical ID ${l.physicalCameraId} • Parent ${l.id}" else "Camera ID ${l.id} • ${l.focal}",color=Muted,fontSize=9.sp)
-       Text(if(l.cameraXAvailable)"Available as a separate CameraX camera" else "Reported by Android, but not independently openable through CameraX",color=if(l.cameraXAvailable)Mint else Muted,fontSize=9.sp)
+       Text(if(l.physicalCameraId!=null)"Direct Camera2 preview routed to this physical sensor" else "Independent CameraX camera ID",color=Mint,fontSize=9.sp)
       }
      }
      val physicalSensors=sensorInventory.filter{it.kind=="Physical sensor"}
