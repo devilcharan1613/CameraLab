@@ -21,9 +21,6 @@ import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import androidx.annotation.RequiresApi
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -91,28 +88,49 @@ internal class PhysicalLensPreviewController(
                     jpegSize.width, jpegSize.height, ImageFormat.JPEG, 2
                 ).also { reader ->
                     reader.setOnImageAvailableListener({ source ->
-                        val image = source.acquireNextImage() ?: return@setOnImageAvailableListener
+                        val image = try {
+                            source.acquireNextImage()
+                        } catch (error: Exception) {
+                            onStatus("Physical lens image read failed: ${error.message}")
+                            completePhoto(null)
+                            return@setOnImageAvailableListener
+                        } ?: run {
+                            completePhoto(null)
+                            return@setOnImageAvailableListener
+                        }
                         var savedUri: Uri? = null
+                        var pendingUri: Uri? = null
                         try {
                             val buffer = image.planes.firstOrNull()?.buffer
                                 ?: throw IllegalStateException("No JPEG image plane")
                             val bytes = ByteArray(buffer.remaining())
                             buffer.get(bytes)
-                            val filename = "CameraLab_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
+                            val filename = "CameraLab_${System.currentTimeMillis()}.jpg"
                             val values = ContentValues().apply {
                                 put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CameraLab")
+                                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                                 }
                             }
                             val uri = appContext.contentResolver.insert(
                                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
                             ) ?: throw IllegalStateException("Could not create media item")
-                            appContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            pendingUri = uri
+                            appContext.contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
                                 ?: throw IllegalStateException("Could not write captured image")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                val publish = ContentValues().apply {
+                                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                }
+                                appContext.contentResolver.update(uri, publish, null, null)
+                            }
                             savedUri = uri
                         } catch (error: Exception) {
+                            pendingUri?.let { uri ->
+                                try { appContext.contentResolver.delete(uri, null, null) } catch (_: Exception) { }
+                            }
                             onStatus("Physical lens photo save failed: ${error.message}")
                         } finally {
                             image.close()
@@ -135,13 +153,15 @@ internal class PhysicalLensPreviewController(
                         configurePhysicalSession(camera, surface, includePhoto = imageReader != null)
                     }
                     override fun onDisconnected(camera: CameraDevice) {
-                        camera.close()
                         if (cameraDevice === camera) cameraDevice = null
+                        camera.close()
+                        stop()
                         onStatus("Selected physical lens disconnected")
                     }
                     override fun onError(camera: CameraDevice, error: Int) {
-                        camera.close()
                         if (cameraDevice === camera) cameraDevice = null
+                        camera.close()
+                        stop()
                         onStatus("Physical lens failed to open (Camera2 error $error)")
                     }
                 }
