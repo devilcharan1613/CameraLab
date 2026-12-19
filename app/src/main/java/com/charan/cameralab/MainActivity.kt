@@ -334,7 +334,7 @@ private fun GalleryThumbnail(item:GalleryItem){
    }
   }
   owner.lifecycle.addObserver(observer)
-  onDispose{owner.lifecycle.removeObserver(observer)}
+  onDispose{owner.lifecycle.removeObserver(observer);latestPhysicalController?.stop()}
  }
  LaunchedEffect(chosen,selectedPhysicalCameraId){
   try{
@@ -533,8 +533,8 @@ private fun GalleryThumbnail(item:GalleryItem){
   if(mode!="SLOW_MO"&&selectedPhysicalCameraId==null){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){listOf(1f,2f,3f).forEach{z->Box(Modifier.padding(horizontal=8.dp).size(42.dp).clip(CircleShape).background(if(kotlin.math.abs(zoom-z)<.1f)Color(0xFF16443F)else Color(0xFF26313A)).clickable{zoom=z},contentAlignment=Alignment.Center){Text("${z}x",color=if(kotlin.math.abs(zoom-z)<.1f)Mint else Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)}}}} else if(selectedPhysicalCameraId!=null){Text("DIRECT PHYSICAL LENS PREVIEW",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)}
   Spacer(Modifier.height(10.dp))
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-   Text(if(mode=="SLOW_MO")"${selectedHighSpeedProfile?.captureFps ?: "SLOW"} FPS" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")10.sp else 22.sp,modifier=if(mode=="SLOW_MO"||selectedPhysicalCameraId!=null)Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
-   Text(when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{
+   Text(if(selectedPhysicalCameraId!=null)"DIRECT" else if(mode=="SLOW_MO")"${selectedHighSpeedProfile?.captureFps ?: "SLOW"} FPS" else "⚡",color=if(mode=="SLOW_MO")Mint else if(flash==ImageCapture.FLASH_MODE_OFF)Muted else Mint,fontSize=if(mode=="SLOW_MO")10.sp else 22.sp,modifier=if(mode=="SLOW_MO"||selectedPhysicalCameraId!=null)Modifier else Modifier.clickable{flash=when(flash){ImageCapture.FLASH_MODE_OFF->ImageCapture.FLASH_MODE_AUTO;ImageCapture.FLASH_MODE_AUTO->ImageCapture.FLASH_MODE_ON;else->ImageCapture.FLASH_MODE_OFF}})
+   Text(if(selectedPhysicalCameraId!=null)"PHOTO ONLY" else when(mode){"PHOTO"->"PHOTO";"VIDEO"->"VIDEO";else->"SLOW MO"},color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Card).clickable{
      if(selectedPhysicalCameraId==null&&!recOn&&!recordStarting){
       mode=when(mode){"PHOTO"->"VIDEO";"VIDEO"->if(highSpeedProfiles.isNotEmpty())"SLOW_MO" else {status="No high-speed recording profile is supported by this camera";"PHOTO"};else->"PHOTO"}
      }
@@ -616,6 +616,11 @@ private fun GalleryThumbnail(item:GalleryItem){
        }
       }
      }
+     if(selectedPhysicalCameraId!=null){
+      Text("DIRECT PHYSICAL LENS",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
+      Text("This preview is routed directly to the selected physical sensor through Camera2. This mode currently supports live preview and JPEG photo capture only. Video, zoom, flash, RAW, and manual controls are not available in this direct-lens session.",color=Muted,fontSize=10.sp,lineHeight=15.sp)
+      TextButton(onClick={cameraPanel="DIAGNOSTICS"}){Text("Open camera diagnostics")}
+     }else{
      Divider(color=Card)
      Text("ZOOM  ${"%.1f".format(zoom)}x",color=Color.White,fontSize=11.sp);Slider(value=zoom,onValueChange={zoom=it},valueRange=1f..8f)
      Row(verticalAlignment=Alignment.CenterVertically){Text("Exposure  ${ev} EV",color=Color.White,modifier=Modifier.weight(1f));TextButton(onClick={ev=0}){Text("Reset")}};Slider(value=ev.toFloat(),onValueChange={ev=it.toInt()},valueRange=-3f..3f,steps=5)
@@ -641,6 +646,7 @@ private fun GalleryThumbnail(item:GalleryItem){
      if(manualEnabled){Text("ISO ${iso.toInt()}",color=Color.White,fontSize=11.sp);Slider(value=iso,onValueChange={iso=it},valueRange=50f..3200f,steps=62);Text("Shutter 1/${(1f/shutterSeconds).toInt().coerceAtLeast(2)} sec",color=Color.White,fontSize=11.sp);Slider(value=shutterSeconds,onValueChange={shutterSeconds=it},valueRange=.000125f..0.5f);Text("Focus ${"%.2f".format(focusDiopters)} D",color=Color.White,fontSize=11.sp);Slider(value=focusDiopters,onValueChange={focusDiopters=it},valueRange=0f..10f)}
      Text("White balance",color=Color.White,fontSize=11.sp);Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Auto" to CaptureRequest.CONTROL_AWB_MODE_AUTO,"Daylight" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,"Cloudy" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,"Tungsten" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT).forEach{(label,value)->FilterChip(selected=whiteBalance==value,onClick={whiteBalance=value},label={Text(label,fontSize=9.sp)})}}
      TextButton(onClick={cameraPanel="DIAGNOSTICS"}){Text("Open camera diagnostics")}
+     }
     }
    }
   }
