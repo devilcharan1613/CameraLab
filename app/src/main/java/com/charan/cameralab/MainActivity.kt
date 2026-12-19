@@ -417,7 +417,7 @@ class MainActivity:ComponentActivity(){
      }
     }.padding(horizontal=14.dp,vertical=8.dp))
    Button(
-    enabled=if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else if(mode=="SLOW_MO")(!recordStarting||slowMotionRecorder!=null)&&highSpeedProfiles.isNotEmpty() else !recordStarting,
+    enabled=if(mode=="PHOTO")!captureInProgress&&!rawCaptureInProgress else if(mode=="SLOW_MO")!recordStarting&&highSpeedProfiles.isNotEmpty() else !recordStarting,
     onClick={
      when(mode){
       "PHOTO"->{if(photoTimer==0)takePhoto()else scope.launch{if(captureInProgress)return@launch;captureInProgress=true;for(t in photoTimer downTo 1){timerCountdown=t;delay(1000)};timerCountdown=0;captureInProgress=false;takePhoto()}}
