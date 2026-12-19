@@ -434,7 +434,16 @@ class MainActivity:ComponentActivity(){
    Text("▣",color=Color.White,fontSize=23.sp,modifier=Modifier.clickable{galleryItems=loadGallery(ctx);cameraPanel="GALLERY"})
   }
   Spacer(Modifier.height(10.dp))
-  Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card.copy(alpha=.72f)).border(1.dp,Color.White.copy(alpha=.10f),RoundedCornerShape(12.dp)).clickable{cameraPanel="CONTROLS"}.padding(horizontal=14.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){Text("CAMERAS",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${lenses.size} entries",color=Muted,fontSize=10.sp);Text("  VIEW ALL  ›",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+  LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
+    items(lenses.filter{it.cameraXAvailable},key={it.id}){lens->
+     val active=chosen==lens.id
+     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if(active)Color(0xFF123B36)else Card.copy(alpha=.85f)).border(1.dp,if(active)Mint.copy(alpha=.7f)else Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{if(!recOn&&!recordStarting){chosen=lens.id;status="Selected ${lens.name} • ID ${lens.id}"}}.padding(horizontal=11.dp,vertical=8.dp)){
+      Text(lens.name,color=if(active)Mint else Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,maxLines=1)
+      Text("ID ${lens.id}",color=Muted,fontSize=8.sp,maxLines=1)
+     }
+    }
+    item{Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Card.copy(alpha=.72f)).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(12.dp)).clickable{cameraPanel="CONTROLS"}.padding(horizontal=12.dp,vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("ALL",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold);Text("${lenses.size}",color=Muted,fontSize=8.sp)}}
+   }
  }
  if(cameraPanel!=null){
   Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable{cameraPanel=null})
