@@ -248,7 +248,7 @@ private fun scanCameraLenses(context:Context,cameraXIds:Set<String>):List<Lens>{
    else->"External"
   }
   Lens(id,name,facing,focalText,true)
- }.sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_BACK},{it.focal.toFloatOrNull()?:Float.MAX_VALUE},{it.facing==CameraSelector.LENS_FACING_FRONT},{it.id}))
+ }.sortedWith(compareBy<Lens>({it.facing!=CameraSelector.LENS_FACING_BACK},{it.focal.removeSuffix(" mm").toFloatOrNull()?:Float.MAX_VALUE},{it.facing==CameraSelector.LENS_FACING_FRONT},{it.id}))
 }
 class MainActivity:ComponentActivity(){
  private var allowed by mutableStateOf(false)
