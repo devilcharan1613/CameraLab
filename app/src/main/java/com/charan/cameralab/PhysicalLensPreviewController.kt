@@ -248,7 +248,7 @@ internal class PhysicalLensPreviewController(
                 override fun onCaptureFailed(
                     session: CameraCaptureSession,
                     request: android.hardware.camera2.CaptureRequest,
-                    failure: CameraCaptureSession.CaptureFailure
+                    failure: android.hardware.camera2.CaptureFailure
                 ) {
                     completePhoto(null)
                     onStatus("Physical lens capture failed")
