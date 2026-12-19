@@ -256,11 +256,12 @@ class MainActivity:ComponentActivity(){
 
 @Composable
 private fun GalleryThumbnail(item:GalleryItem){
+ val context=androidx.compose.ui.platform.LocalContext.current
  var thumbnail by remember(item.uri){mutableStateOf<Bitmap?>(null)}
  LaunchedEffect(item.uri){
   thumbnail=withContext(Dispatchers.IO){
    if(Build.VERSION.SDK_INT>=29){
-    try{androidx.compose.ui.platform.LocalContext.current.contentResolver.loadThumbnail(item.uri,Size(192,192),null)}
+    try{context.contentResolver.loadThumbnail(item.uri,Size(192,192),null)}
     catch(_:Exception){null}
    }else null
   }
