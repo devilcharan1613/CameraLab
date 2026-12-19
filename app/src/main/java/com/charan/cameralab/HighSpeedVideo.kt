@@ -93,9 +93,11 @@ internal class HighSpeedVideoRecorder(
     private var outputUri: Uri? = null
     private var outputDescriptor: android.os.ParcelFileDescriptor? = null
     private var started = false
+    private val startupTimeout = Runnable { fail("Camera2 high-speed session timed out. Return to normal video mode and try again.") }
 
     fun start() {
         worker.post {
+            worker.postDelayed(startupTimeout, 18_000L)
             try {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
                     throw IllegalStateException("High-speed recording requires Android 6.0 or later.")
@@ -116,7 +118,9 @@ internal class HighSpeedVideoRecorder(
                             return
                         }
                         camera = device
-                        configureHighSpeedSession(device)
+                        try { configureHighSpeedSession(device) } catch (error: Throwable) {
+                            fail(error.message ?: "Could not configure the high-speed camera session.")
+                        }
                     }
 
                     override fun onDisconnected(device: CameraDevice) {
@@ -206,6 +210,7 @@ internal class HighSpeedVideoRecorder(
                         highSpeedSession.setRepeatingBurst(burst, null, worker)
                         recorder?.start()
                         started = true
+                        worker.removeCallbacks(startupTimeout)
                         main.post { onStarted() }
                     } catch (error: Throwable) {
                         fail(error.message ?: "Could not begin high-speed capture.")
@@ -246,6 +251,7 @@ internal class HighSpeedVideoRecorder(
 
     private fun complete(error: String?) {
         if (!finished.compareAndSet(false, true)) return
+        worker.removeCallbacks(startupTimeout)
         try { session?.close() } catch (_: Exception) {}
         session = null
         try { camera?.close() } catch (_: Exception) {}
