@@ -44,6 +44,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -272,10 +273,10 @@ class MainActivity:ComponentActivity(){
   }
  }
  LaunchedEffect(allowed){if(allowed){try{sensorInventory=scanCameraSensors(ctx)}catch(e:Exception){status="Sensor scan failed: ${e.message}"};val f=ProcessCameraProvider.getInstance(ctx);f.addListener({try{val p=f.get();provider=p;val cameraXIds=p.availableCameraInfos.mapNotNull{ci->try{Camera2CameraInfo.from(ci).cameraId}catch(_:Exception){null}}.toSet();lenses=scanCameraLenses(ctx,cameraXIds);chosen=chosen?.takeIf{id->lenses.any{it.id==id&&it.cameraXAvailable}}?:lenses.firstOrNull{it.cameraXAvailable}?.id;status="Ready • ${lenses.size} Android camera IDs • ${lenses.count{it.cameraXAvailable}} CameraX selectable"}catch(e:Exception){status=e.message?: "Camera error"}},ContextCompat.getMainExecutor(ctx))}}
- LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress,mode){
+ LaunchedEffect(provider,chosen,previewView,allowed,selectedQuality,photoResolution,photoAspect,recoveryToken,rawCaptureInProgress,mode,recOn,recordStarting){
  val p=provider?:return@LaunchedEffect
  if(rawCaptureInProgress){p.unbindAll();camera=null;photo=null;video=null;status="Camera2 RAW capture in progress";return@LaunchedEffect}
- if(mode=="SLOW_MO"){p.unbindAll();camera=null;photo=null;video=null;status="Slow-motion Camera2 mode ready";return@LaunchedEffect}
+ if(mode=="SLOW_MO"&&(recOn||recordStarting)){p.unbindAll();camera=null;photo=null;video=null;status="Starting Camera2 high-speed session";return@LaunchedEffect}
  val id=chosen?:return@LaunchedEffect
  val surface=previewView
  if(!allowed||surface==null)return@LaunchedEffect
@@ -383,13 +384,22 @@ class MainActivity:ComponentActivity(){
     }
    )
    slowMotionRecorder=controller
-   controller.start()
+   scope.launch{delay(450);controller.start()}
   }
  Box(Modifier.fillMaxSize().background(Color.Black)){
-  if(allowed&&mode=="SLOW_MO"){
-   AndroidView(factory={TextureView(it).also{v->slowMotionTextureView=v}},modifier=Modifier.fillMaxSize(),update={slowMotionTextureView=it})
-  }else if(allowed){
-   AndroidView(factory={PreviewView(it).also{v->v.scaleType=PreviewView.ScaleType.FILL_CENTER;previewView=v}},modifier=Modifier.fillMaxSize(),update={previewView=it})
+  if(allowed){
+   AndroidView(
+    factory={PreviewView(it).also{v->v.scaleType=PreviewView.ScaleType.FILL_CENTER;previewView=v}},
+    modifier=Modifier.fillMaxSize().then(if(mode=="SLOW_MO"&&(recOn||recordStarting))Modifier.alpha(0f)else Modifier),
+    update={previewView=it}
+   )
+   if(mode=="SLOW_MO"){
+    AndroidView(
+     factory={TextureView(it).also{v->slowMotionTextureView=v}},
+     modifier=Modifier.fillMaxSize().then(if(recOn||recordStarting)Modifier else Modifier.alpha(0f)),
+     update={slowMotionTextureView=it}
+    )
+   }
   }else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Camera permission needed",color=Color.White)}
  if(gridOn)Canvas(Modifier.fillMaxSize()){for(i in 1..2){val x=size.width*i/3f;val y=size.height*i/3f;drawLine(Color.White.copy(alpha=.5f),Offset(x,0f),Offset(x,size.height),1.dp.toPx());drawLine(Color.White.copy(alpha=.5f),Offset(0f,y),Offset(size.width,y),1.dp.toPx())}}
  focusPoint?.let{p->Canvas(Modifier.fillMaxSize()){drawCircle(Mint,22.dp.toPx(),p,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))}}
