@@ -55,7 +55,7 @@ internal object HighSpeedVideo {
             val result = mutableListOf<HighSpeedProfile>()
             for (size in map.highSpeedVideoSizes.orEmpty()) {
                 for (range in map.getHighSpeedVideoFpsRangesFor(size).orEmpty()) {
-                    if (range.upper >= 120) result += HighSpeedProfile(size, range)
+                    if (range.lower == range.upper && range.upper >= 120) result += HighSpeedProfile(size, range)
                 }
             }
             result.distinctBy { "${it.size.width}x${it.size.height}-${it.fpsRange.lower}-${it.fpsRange.upper}" }
