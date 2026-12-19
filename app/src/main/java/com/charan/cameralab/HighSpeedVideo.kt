@@ -45,12 +45,17 @@ internal object HighSpeedVideo {
         return try {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val characteristics = manager.getCameraCharacteristics(cameraId)
+            val capabilities = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                ?.toSet().orEmpty()
+            if (!capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_CONSTRAINED_HIGH_SPEED_VIDEO)) {
+                return emptyList()
+            }
             val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?: return emptyList()
             val result = mutableListOf<HighSpeedProfile>()
             for (size in map.highSpeedVideoSizes.orEmpty()) {
                 for (range in map.getHighSpeedVideoFpsRangesFor(size).orEmpty()) {
-                    if (range.upper >= 60) result += HighSpeedProfile(size, range)
+                    if (range.upper >= 120) result += HighSpeedProfile(size, range)
                 }
             }
             result.distinctBy { "${it.size.width}x${it.size.height}-${it.fpsRange.lower}-${it.fpsRange.upper}" }
