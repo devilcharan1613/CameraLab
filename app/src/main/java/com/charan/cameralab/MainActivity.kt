@@ -9,8 +9,6 @@ import android.net.Uri
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraCharacteristics
 import android.os.Build
-import android.util.Size
-import android.util.Rational
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.MediaStore
@@ -203,11 +201,12 @@ class MainActivity:ComponentActivity(){
     p.unbindAll()
     val selector=CameraSelector.Builder().addCameraFilter{list->list.filter{Camera2CameraInfo.from(it).cameraId==id}}.build()
     val pv=Preview.Builder().build()
-    val resolutionSize=when(photoResolution){"4 MP"->Size(1920,1440);"8 MP"->Size(3264,2448);else->Size(4032,3024)}
-    val aspectStrategy=if(photoAspect=="16:9")AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY else AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
-    val resolutionSelector=ResolutionSelector.Builder().setAspectRatioStrategy(aspectStrategy).setResolutionStrategy(ResolutionStrategy(resolutionSize,ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()
-    val cropRatio=when(photoAspect){"16:9"->Rational(16,9);"1:1"->Rational(1,1);else->Rational(4,3)}
-    val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setResolutionSelector(resolutionSelector).setCropAspectRatio(cropRatio).build()
+    val resolutionSize=when(photoAspect){
+     "16:9"->when(photoResolution){"4 MP"->android.util.Size(2560,1440);"8 MP"->android.util.Size(3840,2160);else->android.util.Size(4032,2268)}
+     "1:1"->when(photoResolution){"4 MP"->android.util.Size(2048,2048);"8 MP"->android.util.Size(2880,2880);else->android.util.Size(3264,3264)}
+     else->when(photoResolution){"4 MP"->android.util.Size(1920,1440);"8 MP"->android.util.Size(3264,2448);else->android.util.Size(4032,3024)}
+    }
+    val cap=ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setTargetResolution(resolutionSize).build()
     val rec=Recorder.Builder().setQualitySelector(QualitySelector.from(selectedQuality,FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
     val vc=VideoCapture.withOutput(rec)
     val analysis=ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
@@ -272,7 +271,8 @@ class MainActivity:ComponentActivity(){
  Row(verticalAlignment=Alignment.CenterVertically){Text("Resolution",color=Muted,modifier=Modifier.weight(1f));listOf("4 MP","8 MP","12 MP").forEach{v->FilterChip(selected=photoResolution==v,onClick={if(!recOn&&!captureInProgress){photoResolution=v;status="Photo resolution set to $v. Device may fall back."}},enabled=!recOn&&!captureInProgress,label={Text(v,fontSize=9.sp)})}}
  Row(verticalAlignment=Alignment.CenterVertically){Text("Aspect ratio",color=Muted,modifier=Modifier.weight(1f));listOf("4:3","16:9","1:1").forEach{v->FilterChip(selected=photoAspect==v,onClick={if(!recOn&&!captureInProgress){photoAspect=v;status="Photo aspect ratio set to $v"}},enabled=!recOn&&!captureInProgress,label={Text(v,fontSize=9.sp)})}}
  Row(verticalAlignment=Alignment.CenterVertically){Text("Timer",color=Muted,modifier=Modifier.weight(1f));listOf(0,3,5,10).forEach{v->FilterChip(selected=photoTimer==v,onClick={photoTimer=v},enabled=!captureInProgress,label={Text(if(v==0)"Off" else "${v}s",fontSize=9.sp)})}}
- if(timerCountdown>0)Text("Capturing in $timerCountdown…",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp) Spacer(Modifier.height(12.dp))
+ if(timerCountdown>0)Text("Capturing in $timerCountdown…",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp)
+ Spacer(Modifier.height(12.dp))
  Row(verticalAlignment=Alignment.CenterVertically){Text("PRO CONTROLS",color=Mint,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.weight(1f));Text(if(manualEnabled)"MANUAL" else "AUTO",color=Muted,fontSize=10.sp);Switch(checked=manualEnabled,onCheckedChange={manualEnabled=it})}
  if(manualEnabled){
   Text("ISO ${iso.toInt()}",color=Color.White,fontSize=11.sp)
