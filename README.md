@@ -9,9 +9,10 @@ CameraLab is a native Android camera app with a camera-first shooting interface 
 - Fullscreen CameraX live preview with a camera-style shutter dock.
 - Inset-aware top and bottom controls, with subtle safe-area borders.
 - Photo and standard video modes.
-- Individually labeled quick selectors for CameraX-selectable camera IDs.
-- A camera inventory panel that lists each Android camera ID in its own card, including ID, facing, focal-length metadata and openability.
-- Physical sensors nested inside logical cameras are listed separately with their parent logical camera ID. These entries are informational unless Android exposes them as independently openable camera devices.
+- A live lens selector that opens one chosen camera/lens at a time.
+- CameraX camera IDs open through CameraX; physical sensors inside a logical multi-camera use a dedicated Camera2 preview output routed to the selected physical camera ID on supported Android 10+ devices.
+- Direct physical-lens mode supports still JPEG capture when the device supports the required preview-plus-JPEG session. It stays in photo mode because direct physical-lens video is not implemented yet.
+- Camera inventory shows standalone camera IDs and nested physical sensors separately, including parent logical camera IDs and focal-length metadata.
 - Zoom, exposure compensation, flash, tap-to-focus and a 3x3 composition grid.
 - Photo resolution targets (4 MP, 8 MP and 12 MP), aspect-ratio choices and 3/5/10-second capture timer.
 - CameraLab gallery list for photos and videos saved into its own media folders.
@@ -28,7 +29,7 @@ CameraLab is a native Android camera app with a camera-first shooting interface 
 
 ### Diagnostics
 
-- Camera ID discovery and focal-length-based lens labels.
+- Runtime camera/lens discovery, including Camera2 physical camera IDs and focal-length metadata.
 - Camera and physical-sensor inventory, including facing, focal lengths, pixel-array size, hardware level, flash, autofocus metadata and reported capabilities.
 - Preview frame health monitoring and a manual CameraX recovery action.
 - Selected-camera metadata report.
@@ -65,7 +66,7 @@ No automated unit, integration or UI test suite is currently configured. Physica
 
 ## Important limitations
 
-- CameraX can open only camera IDs exposed as usable CameraX cameras. Some physical lenses are represented inside a logical multi-camera and cannot necessarily be selected independently.
+- Physical camera IDs nested inside a logical multi-camera cannot be opened directly with CameraManager.openCamera(). On Android 10+ CameraLab opens the parent logical camera and routes a preview/JPEG output to the selected physical ID when the device advertises the needed stream configuration. Vendor camera HALs may reject a physical stream or a preview-plus-JPEG combination; those lenses remain unavailable for direct capture on that device.
 - Camera labels inferred from focal lengths are estimates, not guaranteed hardware identities.
 - Slow-motion capture depends on a device-advertised constrained high-speed configuration. If the selected camera reports no supported 120+ FPS profile, slow motion is unavailable. Current slow-motion recordings do not include audio.
 - Manual exposure, ISO, focus, white balance, stabilization and frame-rate requests are hardware-dependent and may be ignored or rejected.
