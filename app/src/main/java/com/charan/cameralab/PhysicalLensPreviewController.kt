@@ -17,7 +17,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.MediaStore
-import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import androidx.annotation.RequiresApi
@@ -74,14 +73,15 @@ internal class PhysicalLensPreviewController(
                 cameraManager.getCameraCharacteristics(physicalCameraId)
             else cameraManager.getCameraCharacteristics(logicalCameraId)
             val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            val previewSize = CameraStreamSizeSelector.choosePreviewSize(
-                streamMap?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
-            )
+            val previewSizes = streamMap?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+                .map { CameraStreamSize(it.width, it.height) }
+            val previewSize = CameraStreamSizeSelector.choosePreviewSize(previewSizes)
             texture.setDefaultBufferSize(previewSize.width, previewSize.height)
             val surface = Surface(texture)
             previewSurface = surface
 
-            val jpegSizes = streamMap?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+            val jpegSizes = streamMap?.getOutputSizes(ImageFormat.JPEG).orEmpty()
+                .map { CameraStreamSize(it.width, it.height) }
             val jpegSize = CameraStreamSizeSelector.chooseJpegSize(jpegSizes)
             if (jpegSize != null) {
                 imageReader = ImageReader.newInstance(
