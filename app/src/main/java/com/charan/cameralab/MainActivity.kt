@@ -324,7 +324,7 @@ class MainActivity:ComponentActivity(){
  Text("${sensorInventory.size} camera entries reported by Android, including queryable physical sensors.",color=Muted,fontSize=10.sp)
  sensorInventory.forEach{sensor->
   Column(Modifier.fillMaxWidth().padding(vertical=5.dp).clip(RoundedCornerShape(10.dp)).background(Card).padding(10.dp)){
-   Row(verticalAlignment=Alignment.CenterVertically){Text("${sensor.kind} • ${sensor.facing}",color=Color.White,fontWeight=FontWeight.Bold,fontSize=11.sp,modifier=Modifier.weight(1f));Text(if(sensor.standalone)"Standalone ID" else "Physical only",color=Mint,fontSize=9.sp)}
+   Row(verticalAlignment=Alignment.CenterVertically){Text("${sensor.kind} • ${sensor.facing}",color=Color.White,fontWeight=FontWeight.Bold,fontSize=11.sp,modifier=Modifier.weight(1f));Text(if(sensor.standalone){if(lenses.any{it.id==sensor.id&&it.cameraXAvailable})"CameraX selectable" else "Standalone ID"}else "Logical-camera only",color=Mint,fontSize=9.sp)}
    Text("ID ${sensor.id} • Focal: ${sensor.focal} • Array: ${sensor.pixels}",color=Muted,fontSize=10.sp)
    Text("Hardware: ${sensor.hardware} • Flash: ${sensor.flash} • AF: ${sensor.autofocus}",color=Muted,fontSize=10.sp)
    Text("Capabilities: ${sensor.capabilities}",color=Muted,fontSize=10.sp)
