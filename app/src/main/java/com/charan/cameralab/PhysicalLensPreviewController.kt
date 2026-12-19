@@ -74,15 +74,15 @@ internal class PhysicalLensPreviewController(
                 cameraManager.getCameraCharacteristics(physicalCameraId)
             else cameraManager.getCameraCharacteristics(logicalCameraId)
             val streamMap = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            val previewSize = choosePreviewSize(
-                streamMap?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+            val previewSize = CameraStreamSizeSelector.choosePreviewSize(
+                streamMap?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
             )
             texture.setDefaultBufferSize(previewSize.width, previewSize.height)
             val surface = Surface(texture)
             previewSurface = surface
 
-            val jpegSizes = streamMap?.getOutputSizes(ImageFormat.JPEG).orEmpty()
-            val jpegSize = chooseJpegSize(jpegSizes)
+            val jpegSizes = streamMap?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+            val jpegSize = CameraStreamSizeSelector.chooseJpegSize(jpegSizes)
             if (jpegSize != null) {
                 imageReader = ImageReader.newInstance(
                     jpegSize.width, jpegSize.height, ImageFormat.JPEG, 2
@@ -169,22 +169,6 @@ internal class PhysicalLensPreviewController(
         } catch (error: Exception) {
             onStatus("Cannot open selected physical lens: ${error.message ?: "Camera2 error"}")
         }
-    }
-
-    private fun choosePreviewSize(sizes: Array<out Size>): Size {
-        if (sizes.isEmpty()) return Size(1280, 720)
-        return sizes.filter { it.width <= 1920 && it.height <= 1080 }
-            .maxByOrNull { it.width.toLong() * it.height.toLong() }
-            ?: sizes.minByOrNull {
-                kotlin.math.abs(it.width - 1280) + kotlin.math.abs(it.height - 720)
-            } ?: Size(1280, 720)
-    }
-
-    private fun chooseJpegSize(sizes: Array<out Size>): Size? {
-        if (sizes.isEmpty()) return null
-        return sizes.filter { it.width.toLong() * it.height.toLong() <= 12_000_000L }
-            .maxByOrNull { it.width.toLong() * it.height.toLong() }
-            ?: sizes.minByOrNull { it.width.toLong() * it.height.toLong() }
     }
 
     private fun configurePhysicalSession(
