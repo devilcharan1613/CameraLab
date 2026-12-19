@@ -319,10 +319,19 @@ private fun GalleryThumbnail(item:GalleryItem){
  var previewHealth by remember{mutableStateOf("Waiting for preview frames")}; var lastFrameAt by remember{mutableLongStateOf(0L)}; var analysisEnabled by remember{mutableStateOf(true)}; var recoveryToken by remember{mutableIntStateOf(0)}; var recoveryAttempts by remember{mutableIntStateOf(0)}; var camera by remember{mutableStateOf<Camera?>(null)}; var photo by remember{mutableStateOf<ImageCapture?>(null)}; var video by remember{mutableStateOf<VideoCapture<Recorder>?>(null)}
  var cameraPanel by remember{mutableStateOf<String?>(null)}; var mode by remember{mutableStateOf("PHOTO")}; var photoResolution by remember{mutableStateOf("12 MP")}; var photoAspect by remember{mutableStateOf("4:3")}; var photoTimer by remember{mutableIntStateOf(0)}; var timerCountdown by remember{mutableIntStateOf(0)}; var captureInProgress by remember{mutableStateOf(false)}; var rawCaptureInProgress by remember{mutableStateOf(false)}; val scope=rememberCoroutineScope(); var flash by remember{mutableIntStateOf(ImageCapture.FLASH_MODE_OFF)}; var zoom by remember{mutableFloatStateOf(1f)}; var ev by remember{mutableIntStateOf(0)}
  var recording by remember{mutableStateOf<Recording?>(null)}; var recordStarting by remember{mutableStateOf(false)}; var recOn by remember{mutableStateOf(false)}; var recPaused by remember{mutableStateOf(false)}; var recordedMillis by remember{mutableLongStateOf(0L)}; var selectedQuality by remember{mutableStateOf(Quality.FHD)}; var galleryItems by remember{mutableStateOf<List<GalleryItem>>(emptyList())}; var diagnosticText by remember{mutableStateOf("")}; var status by remember{mutableStateOf("Initializing camera")}; var gridOn by remember{mutableStateOf(false)}; var focusPoint by remember{mutableStateOf<Offset?>(null)}; var manualEnabled by remember{mutableStateOf(false)}; var iso by remember{mutableFloatStateOf(200f)}; var shutterSeconds by remember{mutableFloatStateOf(1f/100f)}; var focusDiopters by remember{mutableFloatStateOf(0f)}; var whiteBalance by remember{mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)}; var videoCapabilities by remember{mutableStateOf(VideoCaptureCapabilities(emptyList(),false,false))}; var selectedFpsRange by remember{mutableStateOf<Range<Int>?>(null)}; var videoEisEnabled by remember{mutableStateOf(false)}; var videoOisEnabled by remember{mutableStateOf(false)}; var highSpeedProfiles by remember{mutableStateOf<List<HighSpeedProfile>>(emptyList())}; var selectedHighSpeedProfile by remember{mutableStateOf<HighSpeedProfile?>(null)}; var slowMotionRecorder by remember{mutableStateOf<HighSpeedVideoRecorder?>(null)}
- DisposableEffect(owner,selectedPhysicalCameraId,physicalLensController){
+ val latestPhysicalController by rememberUpdatedState(physicalLensController)
+ val physicalLensSelected by rememberUpdatedState(selectedPhysicalCameraId!=null)
+ DisposableEffect(owner){
+  var wasStopped=false
   val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
-   if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP)physicalLensController?.stop()
-   if(event==androidx.lifecycle.Lifecycle.Event.ON_START&&selectedPhysicalCameraId!=null)recoveryToken++
+   if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP){
+    wasStopped=true
+    latestPhysicalController?.stop()
+   }
+   if(event==androidx.lifecycle.Lifecycle.Event.ON_START&&wasStopped){
+    wasStopped=false
+    if(physicalLensSelected)recoveryToken++
+   }
   }
   owner.lifecycle.addObserver(observer)
   onDispose{owner.lifecycle.removeObserver(observer)}
