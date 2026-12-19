@@ -638,7 +638,7 @@ private fun GalleryMediaViewer(items:List<GalleryItem>,index:Int,onIndexChange:(
     else->{
      Text("CAMERA INVENTORY",color=Mint,fontSize=11.sp,fontWeight=FontWeight.Bold)
      Text("Select a camera ID or a Camera2 physical lens. Physical lens options open through their parent logical camera and a dedicated physical output stream.",color=Muted,fontSize=10.sp,lineHeight=14.sp)
-     Row(verticalAlignment=Alignment.CenterVertically){Text("CAMERA DEVICES",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${lenses.size} detected",color=Muted,fontSize=9.sp)}
+     Row(verticalAlignment=Alignment.CenterVertically){Text("DETECTED CAMERAS & LENSES",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("${lenses.size} detected",color=Muted,fontSize=9.sp)}
      lenses.forEachIndexed{index,l->
       val facingLabel=when(l.facing){CameraSelector.LENS_FACING_FRONT->"FRONT";CameraSelector.LENS_FACING_BACK->"REAR";else->"EXTERNAL"}
       val isSelected=chosen==l.id&&selectedPhysicalCameraId==l.physicalCameraId
@@ -646,7 +646,7 @@ private fun GalleryMediaViewer(items:List<GalleryItem>,index:Int,onIndexChange:(
        Modifier.fillMaxWidth().padding(vertical=4.dp).clip(RoundedCornerShape(14.dp))
         .background(if(isSelected)Color(0xFF102B2A) else Card)
         .border(1.dp,if(isSelected)Mint.copy(alpha=.65f) else Color.White.copy(alpha=.12f),RoundedCornerShape(14.dp))
-        .clickable{if(l.cameraXAvailable){chosen=l.id;selectedPhysicalCameraId=l.physicalCameraId;cameraPanel=null;mode="PHOTO";if(l.physicalCameraId!=null)previewView=null else physicalPreviewView=null;status=if(l.physicalCameraId!=null)"Opening dedicated ${l.name} preview…" else "Opening ${l.name} camera…"}else status="Camera ID ${l.id} is not independently selectable"}
+        .clickable{if(recOn||recordStarting){status="Stop recording before switching cameras"}else if(l.cameraXAvailable){chosen=l.id;selectedPhysicalCameraId=l.physicalCameraId;cameraPanel=null;mode="PHOTO";if(l.physicalCameraId!=null)previewView=null else physicalPreviewView=null;status=if(l.physicalCameraId!=null)"Opening dedicated ${l.name} preview…" else "Opening ${l.name} camera…"}else status="Camera ID ${l.id} is information-only and cannot be opened independently"}
         .padding(12.dp)
       ){
        Row(verticalAlignment=Alignment.CenterVertically){
