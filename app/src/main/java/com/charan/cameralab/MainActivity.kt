@@ -133,7 +133,7 @@ private fun loadGallery(context:Context):List<GalleryItem>{
  val found=mutableListOf<GalleryItem>()
  fun read(collection:Uri,kind:String,relativePath:String){
   val projection=arrayOf(MediaStore.MediaColumns._ID,MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.DATE_ADDED)
-  try{val selection=if(Build.VERSION.SDK_INT>=29)"${MediaStore.MediaColumns.RELATIVE_PATH} = ?" else "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?";val selectionArgs=if(Build.VERSION.SDK_INT>=29)arrayOf(relativePath)else arrayOf("CameraLab_%");resolver.query(collection,projection,selection,selectionArgs,"${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use{c->
+  try{val selection=if(Build.VERSION.SDK_INT>=29)"${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" else "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?";val selectionArgs=if(Build.VERSION.SDK_INT>=29)arrayOf("$relativePath%")else arrayOf("CameraLab_%");resolver.query(collection,projection,selection,selectionArgs,"${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use{c->
    val idCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);val nameCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);val sizeCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);val dateCol=c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
    while(c.moveToNext()){val id=c.getLong(idCol);found.add(GalleryItem(ContentUris.withAppendedId(collection,id),c.getString(nameCol)?:"CameraLab media",kind,c.getLong(sizeCol),c.getLong(dateCol)))}
   }}catch(_:Exception){}
