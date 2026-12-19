@@ -203,7 +203,8 @@ private fun scanCameraSensors(context:Context):List<SensorInfo>{
 
 private fun scanCameraLenses(context:Context,cameraXIds:Set<String>):List<Lens>{
  val manager=context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
- return manager.cameraIdList.map{id->
+ val allIds=linkedSetOf<String>().apply{addAll(manager.cameraIdList);addAll(cameraXIds)}
+ return allIds.map{id->
   try{
    val c=manager.getCameraCharacteristics(id)
    val facing=c.get(CameraCharacteristics.LENS_FACING)?:CameraSelector.LENS_FACING_BACK
