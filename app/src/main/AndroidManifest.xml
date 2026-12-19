@@ -5,10 +5,13 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/cameralab_logo"
+        android:roundIcon="@drawable/cameralab_logo"
         android:label="CameraLab"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
+            android:screenOrientation="unspecified"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
