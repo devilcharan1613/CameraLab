@@ -376,4 +376,5 @@ class MainActivity:ComponentActivity(){
   }
  }
 }
+}
 private fun rearName(f:List<Float>):String{if(f.isEmpty())return "Rear camera";val lo=f.minOrNull()?:return "Rear camera";val hi=f.maxOrNull()?:lo;return when{hi/lo>=1.7f&&lo<=3f->"Rear multi-focal";lo<=2f->"Ultra-wide (possible)";hi>=6f->"Telephoto (possible)";else->"Rear main"}}
